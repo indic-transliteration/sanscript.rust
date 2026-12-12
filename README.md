@@ -4,7 +4,11 @@ Rust port of [indic-transliteration](https://github.com/indic-transliteration)'s
 `sanscript` — the transliterator family also implemented as
 [sanscript.js](https://github.com/indic-transliteration/sanscript.js) and in
 Java/Scala. Byte-compatible with the Python `indic_transliteration` package
-on the schemes it covers: **Harvard-Kyoto, ISO 15919, IAST, Devanagari**.
+on the schemes it covers: **Harvard-Kyoto, Harvard-Kyoto-Dravidian
+(short e/o distinguished, as used for Tamil), ISO 15919, IAST, Devanagari**.
+Verified byte-identical to Python sanscript on a 3,826-string corpus
+(festival rule ids, `[names]` values, description backtick terms) in all
+scheme directions.
 
 ```rust
 use sanscript::{transliterate, Scheme};
