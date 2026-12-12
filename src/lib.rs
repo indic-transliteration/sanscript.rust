@@ -1,7 +1,7 @@
 //! sanscript (Rust): a faithful port of the `indic-transliteration`
 //! Python package's core transliterators (the sanscript.js/.java
-//! family), for the schemes Harvard-Kyoto, ISO 15919, IAST and
-//! Devanagari.
+//! family), for the schemes Harvard-Kyoto, Harvard-Kyoto-Dravidian,
+//! ISO 15919, IAST and Devanagari.
 //!
 //! Scheme tables (`src/tables.rs`, generated from the Python
 //! package's SCHEMES definitions by `scripts/generate_tables.py`)
@@ -28,6 +28,11 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scheme {
     HarvardKyoto,
+    /// Harvard-Kyoto as used for Dravidian languages (Tamil etc.):
+    /// short e/o (ऎ/ॆ, ऒ/ॊ) distinguished from E/O (ए/े, ओ/ो) —
+    /// indic_transliteration's `sanscript.roman.HK_DRAVIDIAN`,
+    /// jyotisha's default roman source scheme.
+    HarvardKyotoDravidian,
     Iso15919,
     Iast,
     Devanagari,
@@ -44,11 +49,13 @@ struct SchemeTables {
     virama_token: &'static str,
     alternates: &'static [(&'static str, &'static str)], // alternate -> canonical
     is_devanagari: bool,
+    parse_map: std::sync::OnceLock<HashMap<String, Tok>>,
 }
 
 fn tables(scheme: Scheme) -> &'static SchemeTables {
     // Leak-free statics: one instance per scheme via OnceLock.
     static HK: OnceLock<SchemeTables> = OnceLock::new();
+    static HKD: OnceLock<SchemeTables> = OnceLock::new();
     static ISO: OnceLock<SchemeTables> = OnceLock::new();
     static IAST: OnceLock<SchemeTables> = OnceLock::new();
     static DEVA: OnceLock<SchemeTables> = OnceLock::new();
@@ -64,6 +71,20 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             virama_token: tables::HK_VIRAMA,
             alternates: &[],
             is_devanagari: false,
+            parse_map: std::sync::OnceLock::new(),
+        }),
+        Scheme::HarvardKyotoDravidian => HKD.get_or_init(|| SchemeTables {
+            consonants: tables::HKD_CONSONANTS,
+            extra_consonants: tables::HKD_EXTRA_CONSONANTS,
+            vowels: tables::HKD_VOWELS,
+            vowel_marks: tables::HKD_VOWEL_MARKS,
+            yogavaahas: tables::HKD_YOGAVAAHAS,
+            symbols: tables::HKD_SYMBOLS,
+            accents: &[],
+            virama_token: tables::HKD_VIRAMA,
+            alternates: &[],
+            is_devanagari: false,
+            parse_map: std::sync::OnceLock::new(),
         }),
         Scheme::Iso15919 => ISO.get_or_init(|| SchemeTables {
             consonants: tables::ISO_CONSONANTS,
@@ -76,6 +97,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             virama_token: tables::ISO_VIRAMA,
             alternates: tables::ISO_ALTERNATES,
             is_devanagari: false,
+            parse_map: std::sync::OnceLock::new(),
         }),
         Scheme::Iast => IAST.get_or_init(|| SchemeTables {
             consonants: tables::IAST_CONSONANTS,
@@ -88,6 +110,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             virama_token: tables::IAST_VIRAMA,
             alternates: tables::IAST_ALTERNATES,
             is_devanagari: false,
+            parse_map: std::sync::OnceLock::new(),
         }),
         Scheme::Devanagari => DEVA.get_or_init(|| SchemeTables {
             consonants: tables::DEVANAGARI_CONSONANTS,
@@ -100,6 +123,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             virama_token: tables::DEVANAGARI_VIRAMA,
             alternates: &[],
             is_devanagari: true,
+            parse_map: std::sync::OnceLock::new(),
         }),
     }
 }
@@ -143,58 +167,42 @@ fn mark_token_for_vowel(t: &SchemeTables, vowel_dev: &str) -> Option<&'static st
     lookup(t.vowel_marks, mark_dev).or(Some(mark_dev))
 }
 
-fn parse_map(t: &SchemeTables) -> &'static HashMap<String, Tok> {
-    // One map per scheme, keyed by source token string. Built once
-    // per scheme; the four maps live in statics below.
-    match t.is_devanagari {
-        true => unreachable!("devanagari parsing is char-based"),
-        false => {
-            static HK_MAP: OnceLock<HashMap<String, Tok>> = OnceLock::new();
-            static ISO_MAP: OnceLock<HashMap<String, Tok>> = OnceLock::new();
-            static IAST_MAP: OnceLock<HashMap<String, Tok>> = OnceLock::new();
-            fn build(t: &SchemeTables) -> HashMap<String, Tok> {
-                let mut m: HashMap<String, Tok> = HashMap::new();
-                let mut add = |tok_str: &str, tok: Tok, m: &mut HashMap<String, Tok>| {
-                    if !tok_str.is_empty() {
-                        m.entry(tok_str.to_string()).or_insert(tok);
-                    }
-                };
-                for (dev, s) in t.consonants {
-                    add(s, Tok::Cons(dev), &mut m);
-                }
-                for (dev, s) in t.extra_consonants {
-                    add(s, Tok::Cons(dev), &mut m);
-                }
-                for (dev, s) in t.vowels {
-                    add(s, Tok::Vowel(dev), &mut m);
-                }
-                for (dev, s) in t.yogavaahas {
-                    add(s, Tok::Yoga(dev), &mut m);
-                }
-                for (dev, s) in t.symbols {
-                    add(s, Tok::Symbol(dev), &mut m);
-                }
-                for (dev, s) in t.accents {
-                    add(s, Tok::Accent(dev), &mut m);
-                }
-                // Alternates resolve through their canonical token.
-                for (alt, canon) in t.alternates {
-                    if let Some(tok) = m.get(*canon).copied() {
-                        add(alt, tok, &mut m);
-                    }
-                }
-                m
-            }
-            // Identify the scheme by its tables identity.
-            if std::ptr::eq(t.consonants, tables::HK_CONSONANTS) {
-                HK_MAP.get_or_init(|| build(t))
-            } else if std::ptr::eq(t.consonants, tables::ISO_CONSONANTS) {
-                ISO_MAP.get_or_init(|| build(t))
-            } else {
-                IAST_MAP.get_or_init(|| build(t))
-            }
+fn build_map(t: &SchemeTables) -> HashMap<String, Tok> {
+    let mut m: HashMap<String, Tok> = HashMap::new();
+    let mut add = |tok_str: &str, tok: Tok, m: &mut HashMap<String, Tok>| {
+        if !tok_str.is_empty() {
+            m.entry(tok_str.to_string()).or_insert(tok);
+        }
+    };
+    for (dev, s_) in t.consonants {
+        add(s_, Tok::Cons(dev), &mut m);
+    }
+    for (dev, s_) in t.extra_consonants {
+        add(s_, Tok::Cons(dev), &mut m);
+    }
+    for (dev, s_) in t.vowels {
+        add(s_, Tok::Vowel(dev), &mut m);
+    }
+    for (dev, s_) in t.yogavaahas {
+        add(s_, Tok::Yoga(dev), &mut m);
+    }
+    for (dev, s_) in t.symbols {
+        add(s_, Tok::Symbol(dev), &mut m);
+    }
+    for (dev, s_) in t.accents {
+        add(s_, Tok::Accent(dev), &mut m);
+    }
+    // Alternates resolve through their canonical token.
+    for (alt, canon) in t.alternates {
+        if let Some(tok) = m.get(*canon).copied() {
+            add(alt, tok, &mut m);
         }
     }
+    m
+}
+
+fn parse_map(t: &SchemeTables) -> &HashMap<String, Tok> {
+    t.parse_map.get_or_init(|| build_map(t))
 }
 
 fn parse_roman(text: &str, t: &SchemeTables) -> Vec<Tok> {
@@ -464,6 +472,28 @@ mod tests {
         assert_eq!(
             transliterate("zaniH", Scheme::HarvardKyoto, Scheme::Iso15919),
             "śaniḥ"
+        );
+    }
+
+    #[test]
+    fn hk_dravidian_short_vowels() {
+        // HK-Dravidian distinguishes short e/o from E/O.
+        assert_eq!(
+            transliterate("toNDara", Scheme::HarvardKyotoDravidian, Scheme::Devanagari),
+            "तॊण्डर"
+        );
+        assert_eq!(
+            transliterate("kEka", Scheme::HarvardKyotoDravidian, Scheme::Devanagari),
+            "केक"
+        );
+        assert_eq!(
+            transliterate("Eka", Scheme::HarvardKyotoDravidian, Scheme::Devanagari),
+            "एक"
+        );
+        // ...where plain Harvard-Kyoto leaves 'E' untouched (Python quirk).
+        assert_eq!(
+            transliterate("Eka", Scheme::HarvardKyoto, Scheme::Devanagari),
+            "Eक"
         );
     }
 

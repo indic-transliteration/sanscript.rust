@@ -21,9 +21,9 @@ header = '''//! Scheme tables generated from indic_transliteration's
 '''
 
 parts = [header]
-for scheme in ['hk', 'iso', 'iast', 'devanagari']:
+for scheme in ['hk', 'hk_dravidian', 'iso', 'iast', 'devanagari']:
     sch = SCHEMES[scheme]
-    up = scheme.upper()
+    up = {'hk_dravidian': 'HKD'}.get(scheme, scheme.upper())
     parts.append(f"// ---- {scheme} ----\n")
     parts.append(table(f"{up}_CONSONANTS", sorted(sch['consonants'].items())))
     parts.append(table(f"{up}_EXTRA_CONSONANTS", sorted(sch.get('extra_consonants', {}).items())))
@@ -59,7 +59,7 @@ parts.append(table("NUKTA_COMPOSE", sorted(nukta.items())))
 
 # Parser alternates for roman schemes: canonical token -> alternates,
 # emitted as (alternate, canonical) pairs for the tokenizer.
-for scheme in ['hk', 'iso', 'iast']:
+for scheme in ['hk', 'hk_dravidian', 'iso', 'iast']:
     sch = SCHEMES[scheme]
     alt = sch.get('alternates', {})
     pairs = []
@@ -68,7 +68,8 @@ for scheme in ['hk', 'iso', 'iast']:
             pairs.append((a, canon))
     if pairs:
         parts.append(f"// ---- {scheme} parser alternates (alternate -> canonical) ----\n")
-        parts.append(table(f"{scheme.upper()}_ALTERNATES", pairs))
+        up = {'hk_dravidian': 'HKD'}.get(scheme, scheme.upper())
+        parts.append(table(f"{up}_ALTERNATES", pairs))
 
 OUT.write_text("\n".join(parts), encoding='utf-8')
 print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
