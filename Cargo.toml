@@ -1,0 +1,13 @@
+[package]
+name = "sanscript"
+version = "0.1.0"
+edition = "2021"
+description = "Rust port of indic-transliteration's sanscript: transliteration between Harvard-Kyoto, ISO 15919, IAST and Devanagari (and other Indic scripts), byte-compatible with the Python package."
+license = "MIT"
+repository = "https://github.com/indic-transliteration/sanscript.rust"
+homepage = "https://github.com/indic-transliteration/sanscript.rust"
+
+[dependencies]
+
+[profile.release]
+lto = true
