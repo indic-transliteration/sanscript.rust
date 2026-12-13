@@ -1,6 +1,6 @@
 [package]
 name = "sanscript"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Rust port of indic-transliteration's sanscript: transliteration between Harvard-Kyoto, ISO 15919, IAST, OPTITRANS and Devanagari, plus Devanagari scheme/accent helpers and scheme detection, byte-compatible with the Python package."
 license = "MIT"

@@ -388,7 +388,7 @@ fn parse_devanagari(text: &str, t: &SchemeTables) -> Vec<Tok> {
     toks
 }
 
-fn emit(toks: &[Tok], t: &SchemeTables) -> String {
+fn emit(toks: &[Tok], t: &SchemeTables, yoga_passthrough_dot_m: bool) -> String {
     let mut out = String::new();
     let mut i = 0;
     while i < toks.len() {
@@ -434,7 +434,16 @@ fn emit(toks: &[Tok], t: &SchemeTables) -> String {
                     out.push_str(lookup(t.vowel_marks, m).unwrap_or(m));
                 }
             }
-            Tok::Yoga(dev) => out.push_str(lookup(t.yogavaahas, dev).unwrap_or(dev)),
+            Tok::Yoga(dev) => match lookup(t.yogavaahas, dev) {
+                Some(tok) => out.push_str(tok),
+                // Python SchemeMap pass-through emits the original source
+                // token; for the IAST `ṁ` alternate (canonical ꣳ) with an
+                // OPTITRANS target that is `ṁ` itself. (The decomposed
+                // `ṁ` alternate canonicalizes identically and also
+                // becomes `ṁ` here — a documented approximation.)
+                None if yoga_passthrough_dot_m && *dev == *"\u{a8f3}" => out.push('\u{1e41}'),
+                None => out.push_str(dev),
+            },
             Tok::Symbol(dev) => out.push_str(lookup(t.symbols, dev).unwrap_or(dev)),
             Tok::Accent(dev) => out.push_str(lookup(t.accents, dev).unwrap_or(dev)),
             Tok::Raw(c) => out.push(c),
@@ -485,7 +494,9 @@ pub fn transliterate(text: &str, from: Scheme, to: Scheme) -> String {
     } else {
         parse_roman(&data, src)
     };
-    let mut result = emit(&toks, dst);
+    let yoga_passthrough_dot_m = !src.is_devanagari
+        && matches!(to, Scheme::Optitrans | Scheme::OptitransDravidian);
+    let mut result = emit(&toks, dst, yoga_passthrough_dot_m);
     // Roman mapper: if not to_roman and accents non-empty, swap
     // (accent, yogavāha) pairs in the Devanagari result.
     if !src.is_devanagari && dst.is_devanagari && !accent_keys.is_empty() {
@@ -500,6 +511,21 @@ pub fn transliterate(text: &str, from: Scheme, to: Scheme) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iast_dot_m_passthrough_to_optitrans() {
+        // IAST `ṁ` (alternate of `m̐`, canonical ꣳ) has no OPTITRANS
+        // token; Python's scheme-map pass-through emits the source text.
+        assert_eq!(
+            transliterate("saṁskṛtam", Scheme::Iast, Scheme::Optitrans),
+            "saṁskRtam"
+        );
+        // Direct Devanagari input keeps ꣳ (brahmic passthrough).
+        assert_eq!(
+            transliterate("सꣳस्कृतम्", Scheme::Devanagari, Scheme::Optitrans),
+            "saꣳskRtam"
+        );
+    }
 
     #[test]
     fn hk_to_devanagari_basics() {
