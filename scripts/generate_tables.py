@@ -12,7 +12,7 @@ def table(name, items, indent='        '):
     return f"pub const {name}: &[(&str, &str)] = &[\n" + "\n".join(lines) + "\n];\n"
 
 header = '''//! Scheme tables generated from indic_transliteration's
-//! sanscript SCHEMES (hk / iso / iast / devanagari): each entry maps
+//! sanscript SCHEMES (hk / iso / iast / devanagari / optitrans): each entry maps
 //! a canonical Devanagari character to the scheme's token for it.
 //! Regenerate with the generator script in the repo root
 //! (scripts/generate_tables.py) against a pinned
@@ -21,7 +21,7 @@ header = '''//! Scheme tables generated from indic_transliteration's
 '''
 
 parts = [header]
-for scheme in ['hk', 'hk_dravidian', 'iso', 'iast', 'devanagari']:
+for scheme in ['hk', 'hk_dravidian', 'iso', 'iast', 'devanagari', 'optitrans', 'optitrans_dravidian']:
     sch = SCHEMES[scheme]
     up = {'hk_dravidian': 'HKD'}.get(scheme, scheme.upper())
     parts.append(f"// ---- {scheme} ----\n")
@@ -36,6 +36,8 @@ for scheme in ['hk', 'hk_dravidian', 'iso', 'iast', 'devanagari']:
     # virama token (usually "" for roman schemes, the virama char itself for devanagari)
     vir = list(sch.get('virama', {'\u094d': ''}).values())[0]
     parts.append(f'pub const {up}_VIRAMA: &str = {rs(vir)};\n')
+    if sch.get('shortcuts'):
+        parts.append(table(f"{up}_SHORTCUTS", sorted(sch['shortcuts'].items())))
 
 # Cross-scheme canonical helpers: vowel (independent dev char) -> its
 # dependent sign (mark) char. Derived via a roman scheme (hk), where
@@ -48,6 +50,11 @@ inv = []
 for vow_dev, tok in sorted({**hk['vowels'], **hk.get('extra_vowels', {})}.items()):
     if tok in mark_by_token:
         inv.append((vow_dev, mark_by_token[tok]))
+# ऍ/ऑ have no HK tokens; include their marks explicitly (used by
+# brahmic join_strings and by dependent-sign emission).
+for pair in [('ऍ', 'ॅ'), ('ऑ', 'ॉ')]:
+    if pair not in inv:
+        inv.append(pair)
 parts.append("// ---- canonical helpers ----\n")
 parts.append(table("VOWEL_TO_MARK_DEV", inv))
 
@@ -59,7 +66,7 @@ parts.append(table("NUKTA_COMPOSE", sorted(nukta.items())))
 
 # Parser alternates for roman schemes: canonical token -> alternates,
 # emitted as (alternate, canonical) pairs for the tokenizer.
-for scheme in ['hk', 'hk_dravidian', 'iso', 'iast']:
+for scheme in ['hk', 'hk_dravidian', 'iso', 'iast', 'optitrans', 'optitrans_dravidian']:
     sch = SCHEMES[scheme]
     alt = sch.get('alternates', {})
     pairs = []

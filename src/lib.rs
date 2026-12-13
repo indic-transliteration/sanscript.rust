@@ -1,7 +1,9 @@
 //! sanscript (Rust): a faithful port of the `indic-transliteration`
 //! Python package's core transliterators (the sanscript.js/.java
 //! family), for the schemes Harvard-Kyoto, Harvard-Kyoto-Dravidian,
-//! ISO 15919, IAST and Devanagari.
+//! ISO 15919, IAST, Devanagari and OPTITRANS(_Dravidian), plus the
+//! Devanagari scheme helpers (`brahmic` module), the `accent` module
+//! and scheme `detect`ion.
 //!
 //! Scheme tables (`src/tables.rs`, generated from the Python
 //! package's SCHEMES definitions by `scripts/generate_tables.py`)
@@ -20,7 +22,30 @@
 //! assert_eq!(transliterate("संस्कृतम्", Scheme::Devanagari, Scheme::Iso15919), "saṁskr̥tam");
 //! ```
 
+pub mod accent;
+pub mod brahmic;
+pub mod detect;
+pub mod optitrans;
+mod regexmini;
 mod tables;
+
+pub use accent::{
+    add_accent_to_end, add_accent_to_previous_syllable, add_dependent_accents,
+    add_dependent_accents_default, detect_fake_us_accents, fix_kathaka_notation,
+    fix_kathaka_notation_default, from_us_to_kathaka_notation,
+    from_us_to_kathaka_notation_default, set_diirgha_svaritas, strip_accents,
+    to_shatapatha_svara, to_us_accents, to_us_accents_default, DependentAccentParams,
+    UsAccentParams,
+};
+pub use brahmic::{
+    fix_lazy_anusvaara, fix_lazy_anusvaara_except_padaantas, fix_lazy_anusvaara_for_scheme,
+    fix_lazy_visarga, force_lazy_anusvaara, force_lazy_anusvaara_for_scheme,
+    get_adjacent_syllable_index, get_consonant_letters, get_letters, get_numerals,
+    join_post_viraama, join_strings, split_vyanjanas_and_svaras,
+    split_vyanjanas_and_svaras_default,
+};
+pub use detect::{detect, DetectedScheme};
+pub use optitrans::devanagari_to_optitrans;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -36,6 +61,10 @@ pub enum Scheme {
     Iso15919,
     Iast,
     Devanagari,
+    /// OPTITRANS (`sanscript.OPTITRANS` in Python).
+    Optitrans,
+    /// OPTITRANS-Dravidian (`sanscript.OPTITRANS_DRAVIDIAN`).
+    OptitransDravidian,
 }
 
 struct SchemeTables {
@@ -48,6 +77,7 @@ struct SchemeTables {
     accents: &'static [(&'static str, &'static str)],
     virama_token: &'static str,
     alternates: &'static [(&'static str, &'static str)], // alternate -> canonical
+    shortcuts: &'static [(&'static str, &'static str)],  // long form -> shortcut
     is_devanagari: bool,
     parse_map: std::sync::OnceLock<HashMap<String, Tok>>,
 }
@@ -59,6 +89,8 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
     static ISO: OnceLock<SchemeTables> = OnceLock::new();
     static IAST: OnceLock<SchemeTables> = OnceLock::new();
     static DEVA: OnceLock<SchemeTables> = OnceLock::new();
+    static OPT: OnceLock<SchemeTables> = OnceLock::new();
+    static OPTD: OnceLock<SchemeTables> = OnceLock::new();
     match scheme {
         Scheme::HarvardKyoto => HK.get_or_init(|| SchemeTables {
             consonants: tables::HK_CONSONANTS,
@@ -70,6 +102,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             accents: &[],
             virama_token: tables::HK_VIRAMA,
             alternates: &[],
+            shortcuts: &[],
             is_devanagari: false,
             parse_map: std::sync::OnceLock::new(),
         }),
@@ -83,6 +116,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             accents: &[],
             virama_token: tables::HKD_VIRAMA,
             alternates: &[],
+            shortcuts: &[],
             is_devanagari: false,
             parse_map: std::sync::OnceLock::new(),
         }),
@@ -96,6 +130,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             accents: tables::ISO_ACCENTS,
             virama_token: tables::ISO_VIRAMA,
             alternates: tables::ISO_ALTERNATES,
+            shortcuts: &[],
             is_devanagari: false,
             parse_map: std::sync::OnceLock::new(),
         }),
@@ -109,6 +144,7 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             accents: tables::IAST_ACCENTS,
             virama_token: tables::IAST_VIRAMA,
             alternates: tables::IAST_ALTERNATES,
+            shortcuts: &[],
             is_devanagari: false,
             parse_map: std::sync::OnceLock::new(),
         }),
@@ -122,7 +158,36 @@ fn tables(scheme: Scheme) -> &'static SchemeTables {
             accents: tables::DEVANAGARI_ACCENTS,
             virama_token: tables::DEVANAGARI_VIRAMA,
             alternates: &[],
+            shortcuts: &[],
             is_devanagari: true,
+            parse_map: std::sync::OnceLock::new(),
+        }),
+        Scheme::Optitrans => OPT.get_or_init(|| SchemeTables {
+            consonants: tables::OPTITRANS_CONSONANTS,
+            extra_consonants: tables::OPTITRANS_EXTRA_CONSONANTS,
+            vowels: tables::OPTITRANS_VOWELS,
+            vowel_marks: tables::OPTITRANS_VOWEL_MARKS,
+            yogavaahas: tables::OPTITRANS_YOGAVAAHAS,
+            symbols: tables::OPTITRANS_SYMBOLS,
+            accents: tables::OPTITRANS_ACCENTS,
+            virama_token: tables::OPTITRANS_VIRAMA,
+            alternates: tables::OPTITRANS_ALTERNATES,
+            shortcuts: tables::OPTITRANS_SHORTCUTS,
+            is_devanagari: false,
+            parse_map: std::sync::OnceLock::new(),
+        }),
+        Scheme::OptitransDravidian => OPTD.get_or_init(|| SchemeTables {
+            consonants: tables::OPTITRANS_DRAVIDIAN_CONSONANTS,
+            extra_consonants: tables::OPTITRANS_DRAVIDIAN_EXTRA_CONSONANTS,
+            vowels: tables::OPTITRANS_DRAVIDIAN_VOWELS,
+            vowel_marks: tables::OPTITRANS_DRAVIDIAN_VOWEL_MARKS,
+            yogavaahas: tables::OPTITRANS_DRAVIDIAN_YOGAVAAHAS,
+            symbols: tables::OPTITRANS_DRAVIDIAN_SYMBOLS,
+            accents: tables::OPTITRANS_DRAVIDIAN_ACCENTS,
+            virama_token: tables::OPTITRANS_DRAVIDIAN_VIRAMA,
+            alternates: tables::OPTITRANS_DRAVIDIAN_ALTERNATES,
+            shortcuts: tables::OPTITRANS_DRAVIDIAN_SHORTCUTS,
+            is_devanagari: false,
             parse_map: std::sync::OnceLock::new(),
         }),
     }
@@ -169,7 +234,7 @@ fn mark_token_for_vowel(t: &SchemeTables, vowel_dev: &str) -> Option<&'static st
 
 fn build_map(t: &SchemeTables) -> HashMap<String, Tok> {
     let mut m: HashMap<String, Tok> = HashMap::new();
-    let mut add = |tok_str: &str, tok: Tok, m: &mut HashMap<String, Tok>| {
+    let add = |tok_str: &str, tok: Tok, m: &mut HashMap<String, Tok>| {
         if !tok_str.is_empty() {
             m.entry(tok_str.to_string()).or_insert(tok);
         }
@@ -382,13 +447,54 @@ fn emit(toks: &[Tok], t: &SchemeTables) -> String {
 /// Transliterate `text` from `from` scheme to `to` scheme, mirroring
 /// indic_transliteration's sanscript.transliterate.
 pub fn transliterate(text: &str, from: Scheme, to: Scheme) -> String {
+    // Devanagari -> OPTITRANS(_DRAVIDIAN) goes through the dedicated
+    // char-based emitter (see `optitrans` module): the generic token
+    // emitter would split conjunct tokens such as क्ष that Python's
+    // Brahmic mapper emits as the single OPTITRANS token `x`.
+    if from == Scheme::Devanagari
+        && matches!(to, Scheme::Optitrans | Scheme::OptitransDravidian)
+    {
+        return optitrans::devanagari_to_optitrans(
+            text,
+            to == Scheme::OptitransDravidian,
+        );
+    }
     let src = tables(from);
-    let toks = if src.is_devanagari {
-        parse_devanagari(text, src)
+    let dst = tables(to);
+    // Accent symbols present in both schemes (Python's
+    // `scheme_map.accents`, keyed by from-scheme symbols).
+    let accent_keys: Vec<&'static str> = src
+        .accents
+        .iter()
+        .map(|(d, _)| *d)
+        .filter(|d| dst.accents.iter().any(|(dd, _)| dd == d))
+        .collect();
+    // Python: data = from_scheme.unapply_shortcuts(data)
+    let data = optitrans::unapply_shortcuts(text, src.shortcuts);
+    // Brahmic mapper: if to_roman and accents non-empty, swap
+    // (yogavāha, accent) pairs in the input before mapping.
+    let data = if src.is_devanagari && !dst.is_devanagari && !accent_keys.is_empty() {
+        let yoga_keys: Vec<&'static str> =
+            src.yogavaahas.iter().map(|(d, _)| *d).collect();
+        optitrans::swap_adjacent_pairs(&data, &yoga_keys, &accent_keys)
     } else {
-        parse_roman(text, src)
+        data
     };
-    emit(&toks, tables(to))
+    let toks = if src.is_devanagari {
+        parse_devanagari(&data, src)
+    } else {
+        parse_roman(&data, src)
+    };
+    let mut result = emit(&toks, dst);
+    // Roman mapper: if not to_roman and accents non-empty, swap
+    // (accent, yogavāha) pairs in the Devanagari result.
+    if !src.is_devanagari && dst.is_devanagari && !accent_keys.is_empty() {
+        let yoga_keys: Vec<&'static str> =
+            dst.yogavaahas.iter().map(|(d, _)| *d).collect();
+        result = optitrans::swap_adjacent_pairs(&result, &accent_keys, &yoga_keys);
+    }
+    // Python: result = to_scheme.apply_shortcuts(result)
+    optitrans::apply_shortcuts(&result, dst.shortcuts)
 }
 
 #[cfg(test)]
@@ -494,6 +600,115 @@ mod tests {
         assert_eq!(
             transliterate("Eka", Scheme::HarvardKyoto, Scheme::Devanagari),
             "Eक"
+        );
+    }
+
+    #[test]
+    fn optitrans_emission_and_parsing() {
+        // Expected values from Python sanscript.transliterate(..., OPTITRANS).
+        for (deva, opt) in [
+            ("संस्कृतम्", "saMskRtam"),
+            ("क्षत्रिय", "xatriya"),
+            ("ज्ञानी", "jnAnI"),
+            ("कृष्णः", "kRShNaH"),
+            ("रामायणम्", "rAmAyaNam"),
+            ("भगवद्गीता", "bhagavadgItA"),
+            ("अङ्कः", "ankaH"),
+            ("अञ्चरः", "ancharaH"),
+            ("सञ्चयः", "sanchayaH"),
+            ("ङ्क्ष", "nxa"),
+            ("ॐ नमः शिवाय", "OM namaH shivAya"),
+            ("ऋषिः", "RShiH"),
+            ("गमंऽस्ति", "gamaM.asti"),
+            ("अग्निमी॑ळे", "agnimI\\'Le"),
+            ("शङ्करः", "shankaraH"),
+            ("सङ्गमः", "sangamaH"),
+            ("पञ्च", "pancha"),
+            ("१२३।", "123|"),
+            ("रामःँ", "rAmaH.N"),
+            ("कःᳵ पःᳶ", "kaHkH paHpH"),
+            ("सङ्ख्या", "sankhyA"),
+            ("मञ्जूषा", "manjUShA"),
+            ("वाङ्मयम्", "vA~Nmayam"),
+            ("ॠकारः", "RRkAraH"),
+            ("ऍऑ", "eaoa"),
+        ] {
+            assert_eq!(
+                transliterate(deva, Scheme::Devanagari, Scheme::Optitrans),
+                opt,
+                "dev->opt {deva}"
+            );
+        }
+        for (deva, optd) in [
+            ("ओम्", "Om"),
+            ("ऌकारः", "L^ikAraH"),
+            ("ऎऐओऔ", "eaiOau"),
+            ("कॢ कॣ", "kL^i kL^I"),
+            ("अग्निमी॑ळे", "agnimI\\'LE"),
+            ("ऍऑ", "eaoa"),
+        ] {
+            assert_eq!(
+                transliterate(deva, Scheme::Devanagari, Scheme::OptitransDravidian),
+                optd,
+                "dev->optd {deva}"
+            );
+        }
+        // OPTITRANS -> Devanagari (incl. shortcut expansion `nc` -> `~nc`).
+        for (opt, deva) in [
+            ("saMskRtam", "संस्कृतम्"),
+            ("xatriya", "क्षत्रिय"),
+            ("jnAnI", "ज्ञानी"),
+            ("kRShNaH", "कृष्णः"),
+            ("a~ncara", "अञ्चर"),
+            ("ancara", "अञ्चर"),
+            ("a~Nka", "अङ्क"),
+            (".aGa", "ऽGअ"),
+            ("OM", "ॐ"),
+            ("ea oa E O L^i LLI", "ऍ ऑ ऎ ऒ ऌ ॡ"),
+            ("123|", "१२३।"),
+            ("\\'a \\_i", "॑अ ॒इ"),
+        ] {
+            assert_eq!(
+                transliterate(opt, Scheme::Optitrans, Scheme::Devanagari),
+                deva,
+                "opt->dev {opt}"
+            );
+        }
+        // Roman -> OPTITRANS via canonical tokens.
+        assert_eq!(
+            transliterate("kSatriya", Scheme::HarvardKyoto, Scheme::Optitrans),
+            "xatriya"
+        );
+        assert_eq!(
+            transliterate("xatriya", Scheme::Optitrans, Scheme::HarvardKyoto),
+            "kSatriya"
+        );
+        assert_eq!(
+            transliterate("kṣatriya", Scheme::Iast, Scheme::Optitrans),
+            "xatriya"
+        );
+        assert_eq!(
+            transliterate("saṃskṛtam", Scheme::Iast, Scheme::Optitrans),
+            "saMskRtam"
+        );
+        // Accent/yogavāha ordering (Python mappers swap the pair):
+        // Devanagari -> roman emits accent before yogavāha when the
+        // target scheme has accents; roman -> Devanagari swaps back.
+        assert_eq!(
+            transliterate("मनः॑", Scheme::Devanagari, Scheme::Iast),
+            "mana̭ḥ"
+        );
+        assert_eq!(
+            transliterate("mana̭ḥ", Scheme::Iast, Scheme::Devanagari),
+            "मनः॑"
+        );
+        assert_eq!(
+            transliterate("mana\\'H", Scheme::Optitrans, Scheme::Devanagari),
+            "मनः॑"
+        );
+        assert_eq!(
+            transliterate("रामं॒", Scheme::Devanagari, Scheme::Iso15919),
+            "rāma\u{331}\u{1e41}"
         );
     }
 
