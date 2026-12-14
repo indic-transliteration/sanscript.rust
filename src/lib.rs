@@ -27,10 +27,13 @@
 
 pub mod accent;
 pub mod brahmic;
+pub mod dedup;
 pub mod detect;
+pub mod extras;
 pub mod mapper;
 pub mod optitrans;
 pub mod scheme;
+pub mod scheme_helpers;
 mod nfc_compose;
 mod regexmini;
 #[allow(dead_code)] // generated legacy consts, only some are referenced
@@ -49,24 +52,38 @@ pub use accent::{
     UsAccentParams,
 };
 pub use brahmic::{
-    fix_lazy_anusvaara, fix_lazy_anusvaara_except_padaantas, fix_lazy_anusvaara_for_scheme,
-    fix_lazy_anusvaara_for_scheme_name, fix_lazy_visarga, force_lazy_anusvaara,
+    apply_roman_numerals_for_scheme_name, do_vyanjana_svara_join_for_scheme_name,
+    dot_for_numeric_ids_for_scheme_name, fix_lazy_anusvaara,
+    fix_lazy_anusvaara_except_padaantas, fix_lazy_anusvaara_for_scheme,
+    fix_lazy_anusvaara_for_scheme_name, fix_lazy_visarga,
+    fix_numbered_vargiiya_vyanjanas, force_lazy_anusvaara,
     force_lazy_anusvaara_for_scheme, force_lazy_anusvaara_for_scheme_name,
-    get_adjacent_syllable_index, get_consonant_letters, get_letters, get_numerals,
-    join_post_viraama, join_strings, replace_terminal_anusvaara,
-    replace_terminal_anusvaara_for_scheme, replace_terminal_anusvaara_for_scheme_name,
-    split_vyanjanas_and_svaras, split_vyanjanas_and_svaras_default,
+    get_adjacent_syllable_index, get_adjacent_syllable_index_for_scheme_name,
+    get_consonant_letters, get_consonant_letters_for_scheme_name, get_letters,
+    get_letters_for_scheme_name, get_numerals, get_numerals_for_scheme_name,
+    join_post_viraama, join_post_viraama_for_scheme_name, join_strings,
+    join_strings_for_scheme_name, remove_numerals_for_scheme_name,
+    replace_terminal_anusvaara, replace_terminal_anusvaara_for_scheme,
+    replace_terminal_anusvaara_for_scheme_name, split_vyanjanas_and_svaras,
+    split_vyanjanas_and_svaras_default, split_vyanjanas_and_svaras_for_scheme_name,
 };
+pub use dedup::get_approx_deduplicating_key;
 pub use detect::{detect, DetectedScheme};
 pub use mapper::{
-    get_standard_form, transliterate_auto, transliterate_named,
+    apply_shortcuts, get_standard_form, transliterate_auto, transliterate_named,
     transliterate_named_with_options, transliterate_with, transliterate_with_map,
-    transliterate_with_options, SchemeMap, TransliterateOptions,
+    transliterate_with_options, unapply_shortcuts, SchemeMap, TransliterateOptions,
 };
 pub use optitrans::devanagari_to_optitrans;
 pub use scheme::{
     all_schemes, capitalizable_scheme_ids, dev_vowel_to_mark, scheme_by_name, scheme_names,
     SchemeDef,
+};
+pub use scheme_helpers::{
+    apply_shortcuts_for_scheme, approximate_from_iso_urdu,
+    approximate_visargas_for_scheme_name, capitalizable_get_standard_form,
+    fix_itrans_lazy_anusvaara, get_double_lettered, mark_off_non_indic_in_line,
+    optitrans_to_lay_indian, unapply_shortcuts_for_scheme, VisargaApproximation,
 };
 
 /// The eight schemes with dedicated enum variants (the historical
@@ -671,6 +688,86 @@ mod tests {
         assert_eq!(
             transliterate_named("ŕ̥̄ r̥̀̄", "titus", "devanagari").as_deref(),
             Some("ॠ᳓ ॠ᳙")
+        );
+    }
+
+    #[test]
+    fn ported_helpers_match_python() {
+        assert_eq!(
+            split_vyanjanas_and_svaras_for_scheme_name("kannada", "ಹ್ರೀಃ", None).unwrap(),
+            vec!["ಹ್", "ರ್", "ಈಃ"]
+        );
+        assert_eq!(
+            join_strings_for_scheme_name(
+                "kannada",
+                &["ಹ್".to_string(), "ರ್".to_string(), "ಈಃ".to_string()]
+            )
+            .as_deref(),
+            Some("ಹ್ರೀಃ")
+        );
+        assert_eq!(
+            do_vyanjana_svara_join_for_scheme_name("kannada", "ಹ್ರ್", "ಈಃ").as_deref(),
+            Some("ಹ್ರೀಃ")
+        );
+        assert_eq!(
+            approximate_visargas_for_scheme_name("kannada", "ಮತಿಃ", Some(VisargaApproximation::Aha))
+                .as_deref(),
+            Some("ಮತಿಹಿ")
+        );
+        assert_eq!(
+            approximate_visargas_for_scheme_name("optitrans", "matiH", Some(VisargaApproximation::H))
+                .as_deref(),
+            Some("matih")
+        );
+        assert_eq!(
+            fix_itrans_lazy_anusvaara("itrans", "shaMkara saMvara", false, false, true),
+            "sha~Nkara sav.Nvara"
+        );
+        assert_eq!(
+            optitrans_to_lay_indian("optitrans", "kRShNa", "GY", "t"),
+            "krishna"
+        );
+        assert_eq!(
+            approximate_from_iso_urdu("lućpanaʼī", true),
+            "luchpana{}ii"
+        );
+        assert_eq!(
+            capitalizable_get_standard_form("iast", "dŕ̥ṃhasva").as_deref(),
+            Some("dṛ́ṃhasva")
+        );
+        assert_eq!(
+            get_double_lettered("optitrans", "taM jitvA pUraya").as_deref(),
+            Some("taM jitvaa puuraya")
+        );
+        assert_eq!(
+            mark_off_non_indic_in_line("iast", "02 Sources of Dharma"),
+            "<02> <Sources> <of> <Dharma>"
+        );
+        assert_eq!(
+            fix_numbered_vargiiya_vyanjanas("क² त³"),
+            "ख द"
+        );
+        assert_eq!(
+            get_approx_deduplicating_key("धर्मः", "devanagari"),
+            get_approx_deduplicating_key("धर्म्मः", "devanagari")
+        );
+        assert_eq!(
+            extras::roman_numerals::convert_to_integer("ⅯⅭⅯⅬⅩⅩⅩⅥ").unwrap(),
+            1986
+        );
+        assert!(extras::roman_numerals::convert_to_integer("ⅠⅯ").is_err());
+        assert_eq!(
+            extras::roman_numerals::convert_to_numeral(1986, extras::roman_numerals::MODE_STANDARD)
+                .unwrap(),
+            "ⅯⅭⅯⅬⅩⅩⅩⅥ"
+        );
+        assert_eq!(
+            extras::tamil_tools::fix_naive_ta_transliterations("प्रसादेन"),
+            "प्रसादेन"
+        );
+        assert_eq!(
+            extras::sacred_texts_scheme::decode_italicized_text("n"),
+            "ṇ"
         );
     }
 }

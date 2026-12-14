@@ -608,7 +608,7 @@ fn swap_adjacent_char_sets(
     out
 }
 
-fn apply_shortcuts(data_in: &str, shortcuts: &[(String, Vec<String>)]) -> String {
+pub fn apply_shortcuts(data_in: &str, shortcuts: &[(String, Vec<String>)]) -> String {
     let mut data = data_in.to_string();
     for (key, alts) in shortcuts {
         for alt in alts {
@@ -621,7 +621,7 @@ fn apply_shortcuts(data_in: &str, shortcuts: &[(String, Vec<String>)]) -> String
     data
 }
 
-fn unapply_shortcuts(
+pub fn unapply_shortcuts(
     data_in: &str,
     shortcuts: &[(String, Vec<String>)],
 ) -> String {
@@ -652,6 +652,10 @@ fn nfc_compose(s: &str) -> String {
         }
     }
     out.into_iter().collect()
+}
+
+pub(crate) fn is_punct_char(c: char) -> bool {
+    is_punct(c)
 }
 
 fn is_punct(c: char) -> bool {

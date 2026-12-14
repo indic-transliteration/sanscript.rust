@@ -18,7 +18,10 @@
 //! (`crate::regexmini`); functions taking a user pattern panic on a
 //! pattern it cannot compile, mirroring Python raising `regex.error`.
 
+use std::collections::HashMap;
+
 use crate::regexmini::{py_isspace, Regex};
+use crate::scheme::{scheme_by_name, SchemeDef};
 use crate::tables;
 use crate::Scheme;
 
@@ -785,6 +788,477 @@ pub fn get_letters() -> Vec<String> {
         letters.push(a.to_string());
     }
     letters
+}
+
+// ---- Generic Brahmic helpers over any SchemeDef ----
+
+struct BrahmicInfo<'a> {
+    def: &'a SchemeDef,
+    virama: String,
+    inherent_a: String,
+    candrabindu: String,
+    vowels: Vec<String>,
+    consonants: Vec<String>,
+    extra_consonants: Vec<String>,
+    yogavaahas: Vec<String>,
+    accents: Vec<String>,
+    candra: Vec<String>,
+    vowel_to_mark: HashMap<String, String>,
+    mark_to_vowel: HashMap<String, String>,
+}
+
+impl<'a> BrahmicInfo<'a> {
+    fn from_def(def: &'a SchemeDef) -> Self {
+        let vals = |g: &str| -> Vec<String> {
+            def.group(g)
+                .map(|ps| ps.iter().map(|(_, v)| v.clone()).collect())
+                .unwrap_or_default()
+        };
+        let mut vowel_to_mark = HashMap::new();
+        let mut mark_to_vowel = HashMap::new();
+        for &(v_dev, m_dev) in crate::tables::VOWEL_TO_MARK_DEV {
+            if let (Some(v), Some(m)) = (def.get("vowels", v_dev), def.get("vowel_marks", m_dev)) {
+                vowel_to_mark.insert(v.to_string(), m.to_string());
+                mark_to_vowel.insert(m.to_string(), v.to_string());
+            }
+        }
+        BrahmicInfo {
+            def,
+            virama: def.get("virama", "्").unwrap_or("").to_string(),
+            inherent_a: def.get("vowels", "अ").unwrap_or("").to_string(),
+            candrabindu: def.get("yogavaahas", "ँ").unwrap_or("").to_string(),
+            vowels: vals("vowels"),
+            consonants: vals("consonants"),
+            extra_consonants: vals("extra_consonants"),
+            yogavaahas: vals("yogavaahas"),
+            accents: vals("accents"),
+            candra: vals("candra"),
+            vowel_to_mark,
+            mark_to_vowel,
+        }
+    }
+
+    fn is_yogavaaha_or_accent(&self, letter: &str) -> bool {
+        if self.yogavaahas.iter().any(|s| s == letter)
+            || self.accents.iter().any(|s| s == letter)
+            || self.candra.iter().any(|s| s == letter)
+        {
+            return true;
+        }
+        if let Some(c) = letter.chars().next() {
+            let cp = c as u32;
+            if (0x0900..=0x0903).contains(&cp)
+                || (0xa8f2..=0xa8f7).contains(&cp)
+                || (0x1ce9..=0x1cf6).contains(&cp)
+                || is_accent_char(c)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_consonant(&self, s: &str) -> bool {
+        self.consonants.iter().any(|c| c == s) || self.extra_consonants.iter().any(|c| c == s)
+    }
+
+    fn split_no_skip(&self, text: &str) -> Vec<String> {
+        let mut letters: Vec<String> = Vec::new();
+        for ch in text.chars() {
+            let letter = ch.to_string();
+            if let Some(vowel) = self.mark_to_vowel.get(&letter) {
+                if let Some(last) = letters.last_mut() {
+                    last.push_str(&self.virama);
+                }
+                letters.push(vowel.clone());
+            } else if self.is_yogavaaha_or_accent(&letter) || letter == self.virama {
+                if let Some(last) = letters.last_mut() {
+                    last.push_str(&letter);
+                } else {
+                    letters.push(letter);
+                }
+            } else {
+                letters.push(letter);
+            }
+        }
+        let candrabindu_tail = format!("{}{}", self.virama, self.candrabindu);
+        let mut out_letters: Vec<String> = Vec::new();
+        for letter in &letters {
+            let letter_chars: Vec<char> = letter.chars().collect();
+            if self.is_consonant(letter) {
+                out_letters.push(format!("{letter}{}", self.virama));
+                out_letters.push(self.inherent_a.clone());
+            } else if self.is_yogavaaha_or_accent(letter)
+                || (!candrabindu_tail.is_empty() && letter.contains(&candrabindu_tail))
+            {
+                if let Some(last) = out_letters.last_mut() {
+                    last.push_str(letter);
+                } else {
+                    out_letters.push(letter.clone());
+                }
+            } else if letter_chars.len() >= 2
+                && self.is_consonant(&letter_chars[0].to_string())
+                && (self.is_yogavaaha_or_accent(&letter_chars[1].to_string())
+                    || self.is_yogavaaha_or_accent(&letter_chars[letter_chars.len() - 1].to_string()))
+                && !letter.ends_with(&candrabindu_tail)
+            {
+                out_letters.push(format!("{}{}", letter_chars[0], self.virama));
+                let rest: String = letter_chars[1..].iter().collect();
+                out_letters.push(format!("{}{rest}", self.inherent_a));
+            } else {
+                out_letters.push(letter.clone());
+            }
+        }
+        out_letters
+    }
+
+    fn split_vyanjanas_and_svaras(&self, text: &str, skip_pattern: Option<&str>) -> Vec<String> {
+        if let Some(pattern) = skip_pattern {
+            let re = Regex::new(&format!("({pattern})"))
+                .unwrap_or_else(|e| panic!("bad skip_pattern {pattern:?}: {e}"));
+            let matches = re.find_iter(text);
+            if !matches.is_empty() {
+                let mut segments = Vec::new();
+                let mut last = 0usize;
+                for m in &matches {
+                    segments.push(text[last..m.start_byte()].to_string());
+                    segments.push(text[m.start_byte()..m.end_byte()].to_string());
+                    last = m.end_byte();
+                }
+                segments.push(text[last..].to_string());
+                if segments.len() > 1 {
+                    let whole_re = Regex::new(pattern)
+                        .unwrap_or_else(|e| panic!("bad skip_pattern {pattern:?}: {e}"));
+                    let mut out = Vec::new();
+                    for seg in &segments {
+                        if whole_re.captures_at(seg, 0).is_some() {
+                            out.push(seg.clone());
+                        } else {
+                            out.extend(self.split_no_skip(seg));
+                        }
+                    }
+                    return out;
+                }
+            }
+        }
+        self.split_no_skip(text)
+    }
+
+    fn join_strings(&self, strings: &[String]) -> String {
+        let mut out_text = String::new();
+        for letter in strings {
+            let first = letter.chars().next();
+            let joins = first
+                .map(|c| {
+                    let s = c.to_string();
+                    self.vowels.iter().any(|v| v == &s)
+                })
+                .unwrap_or(false)
+                && !self.virama.is_empty()
+                && out_text.ends_with(&self.virama);
+            if joins {
+                for _ in 0..self.virama.chars().count() {
+                    out_text.pop();
+                }
+                let fc = first.unwrap().to_string();
+                if let Some(m) = self.vowel_to_mark.get(&fc) {
+                    out_text.push_str(m);
+                }
+                let rest: String = letter.chars().skip(1).collect();
+                out_text.push_str(&rest);
+            } else {
+                out_text.push_str(letter);
+            }
+        }
+        out_text
+    }
+
+    fn do_vyanjana_svara_join(&self, vyanjanaanta: &str, svaraadi: &str) -> String {
+        let first = svaraadi.chars().next();
+        match first {
+            Some(c) if self.vowels.iter().any(|v| v == &c.to_string()) => {
+                let stem: String = vyanjanaanta
+                    .chars()
+                    .take(vyanjanaanta.chars().count().saturating_sub(1))
+                    .collect();
+                let mark = self
+                    .vowel_to_mark
+                    .get(&c.to_string())
+                    .map(|s| s.as_str())
+                    .unwrap_or("");
+                let rest: String = svaraadi.chars().skip(1).collect();
+                format!("{stem}{mark}{rest}")
+            }
+            _ => panic!("{svaraadi} is not svaraadi."),
+        }
+    }
+
+    fn get_numerals(&self) -> Vec<String> {
+        "० १ २ ३ ४ ५ ६ ७ ८ ९"
+            .split(' ')
+            .filter_map(|d| self.def.get("symbols", d).map(|s| s.to_string()))
+            .collect()
+    }
+
+    fn get_letters(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for g in [
+            "vowels",
+            "consonants",
+            "vowel_marks",
+            "yogavaahas",
+            "virama",
+            "extra_consonants",
+        ] {
+            if let Some(ps) = self.def.group(g) {
+                out.extend(ps.iter().map(|(_, v)| v.clone()));
+            }
+        }
+        if let Some(om) = self.def.get("symbols", "ॐ") {
+            out.push(om.to_string());
+        }
+        for (_, vs) in &self.def.alternates {
+            out.extend(vs.iter().cloned());
+        }
+        out
+    }
+}
+
+pub fn split_vyanjanas_and_svaras_for_scheme_name(
+    scheme_name: &str,
+    text: &str,
+    skip_pattern: Option<&str>,
+) -> Option<Vec<String>> {
+    if scheme_name == "devanagari" {
+        return Some(split_vyanjanas_and_svaras(text, skip_pattern));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    Some(BrahmicInfo::from_def(def).split_vyanjanas_and_svaras(text, skip_pattern))
+}
+
+pub fn get_consonant_letters_for_scheme_name(
+    scheme_name: &str,
+    text: &str,
+) -> Option<Vec<String>> {
+    if scheme_name == "devanagari" {
+        return Some(get_consonant_letters(text));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    let info = BrahmicInfo::from_def(def);
+    let letters = info.split_vyanjanas_and_svaras(text, Some(DEFAULT_SKIP_PATTERN));
+    Some(
+        letters
+            .into_iter()
+            .map(|l| l.replace(&info.virama, ""))
+            .filter(|l| info.consonants.iter().any(|c| c == l))
+            .collect(),
+    )
+}
+
+pub fn get_adjacent_syllable_index_for_scheme_name(
+    scheme_name: &str,
+    start_index: i64,
+    letters: &[String],
+    direction: i64,
+    pauses: &str,
+) -> Option<Option<usize>> {
+    if scheme_name == "devanagari" {
+        return Some(get_adjacent_syllable_index(start_index, letters, direction, pauses));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    let info = BrahmicInfo::from_def(def);
+    let re = Regex::new(pauses).unwrap_or_else(|e| panic!("bad pauses pattern {pauses:?}: {e}"));
+    let mut cur = start_index + direction;
+    while cur >= 0 && (cur as usize) < letters.len() {
+        let idx = cur as usize;
+        if re.is_fullmatch(&letters[idx]) {
+            return Some(None);
+        }
+        if letters[idx]
+            .chars()
+            .next()
+            .map(|c| info.vowels.iter().any(|v| v == &c.to_string()))
+            .unwrap_or(false)
+        {
+            return Some(Some(idx));
+        }
+        cur += direction;
+    }
+    Some(None)
+}
+
+pub fn join_strings_for_scheme_name(
+    scheme_name: &str,
+    strings: &[String],
+) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(join_strings(strings));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    Some(BrahmicInfo::from_def(def).join_strings(strings))
+}
+
+pub fn join_post_viraama_for_scheme_name(
+    scheme_name: &str,
+    text: &str,
+) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(join_post_viraama(text));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    let info = BrahmicInfo::from_def(def);
+    let virama_ch = info.virama.chars().next()?;
+    let mut text_out = text.to_string();
+    let chars: Vec<char> = text.chars().collect();
+    let mut matches: Vec<(String, String, String)> = Vec::new();
+    for start in 0..chars.len() {
+        if start + 1 < chars.len() && chars[start + 1] == virama_ch {
+            let g1: String = chars[start..=start + 1].iter().collect();
+            let mut j = start + 2;
+            while j < chars.len() && (py_isspace(chars[j]) || chars[j] == '-') {
+                j += 1;
+            }
+            if j < chars.len() && !py_isspace(chars[j]) {
+                let whole: String = chars[start..=j].iter().collect();
+                matches.push((whole, g1, chars[j].to_string()));
+            }
+        }
+    }
+    for (whole, g1, g2) in &matches {
+        let replacement = info.join_strings(&[g1.clone(), g2.clone()]);
+        text_out = text_out.replace(whole, &replacement);
+    }
+    let mut out = String::with_capacity(text_out.len());
+    let mut pending = String::new();
+    for c in text_out.chars() {
+        if py_isspace(c) || c == '-' {
+            pending.push(c);
+        } else if c == 'ऽ' {
+            pending.clear();
+            out.push(c);
+        } else {
+            out.push_str(&pending);
+            pending.clear();
+            out.push(c);
+        }
+    }
+    out.push_str(&pending);
+    out.retain(|c| c != '-');
+    Some(out)
+}
+
+pub fn do_vyanjana_svara_join_for_scheme_name(
+    scheme_name: &str,
+    vyanjanaanta: &str,
+    svaraadi: &str,
+) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(do_vyanjana_svara_join(vyanjanaanta, svaraadi));
+    }
+    let def = scheme_by_name(scheme_name)?;
+    Some(BrahmicInfo::from_def(def).do_vyanjana_svara_join(vyanjanaanta, svaraadi))
+}
+
+pub fn get_numerals_for_scheme_name(scheme_name: &str) -> Option<Vec<String>> {
+    let def = scheme_by_name(scheme_name)?;
+    Some(BrahmicInfo::from_def(def).get_numerals())
+}
+
+pub fn apply_roman_numerals_for_scheme_name(
+    scheme_name: &str,
+    in_string: &str,
+) -> Option<String> {
+    let numerals = get_numerals_for_scheme_name(scheme_name)?;
+    let mut out = in_string.to_string();
+    for (i, n) in numerals.iter().enumerate() {
+        if !n.is_empty() {
+            out = out.replace(n.as_str(), &i.to_string());
+        }
+    }
+    Some(out)
+}
+
+pub fn remove_numerals_for_scheme_name(
+    scheme_name: &str,
+    in_string: &str,
+) -> Option<String> {
+    let numerals = get_numerals_for_scheme_name(scheme_name)?;
+    let native_chars: Vec<char> = numerals.iter().flat_map(|s| s.chars()).collect();
+    Some(
+        in_string
+            .chars()
+            .filter(|c| !is_decimal_digit(*c) && !native_chars.contains(c))
+            .collect(),
+    )
+}
+
+pub fn dot_for_numeric_ids_for_scheme_name(
+    scheme_name: &str,
+    in_string: &str,
+) -> Option<String> {
+    let numerals = get_numerals_for_scheme_name(scheme_name)?;
+    let native_chars: Vec<char> = numerals.iter().flat_map(|s| s.chars()).collect();
+    let is_num = |c: char| is_decimal_digit(c) || native_chars.contains(&c);
+    let chars: Vec<char> = in_string.chars().collect();
+    let mut out = String::with_capacity(in_string.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '।'
+            && i > 0
+            && is_num(chars[i - 1])
+            && i + 1 < chars.len()
+            && is_num(chars[i + 1])
+        {
+            out.push('.');
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
+}
+
+pub fn get_letters_for_scheme_name(scheme_name: &str) -> Option<Vec<String>> {
+    if scheme_name == "devanagari" {
+        return Some(get_letters());
+    }
+    let def = scheme_by_name(scheme_name)?;
+    Some(BrahmicInfo::from_def(def).get_letters())
+}
+
+/// `DevanagariScheme.fix_numbered_vargiiya_vyanjanas`.
+pub fn fix_numbered_vargiiya_vyanjanas(data_in: &str) -> String {
+    const DEP_VOWEL: &str = r"\u093A-\u093B\u093E-\u094C \u094E-\u094F\u0955-\u0957\u0962-\u0963\uA8FF";
+    const VIRAMA: &str = "्";
+    let mut data_out = data_in.to_string();
+    let sub_pat = |pat: &str, text: &str, f: &dyn Fn(&crate::regexmini::Match) -> String| -> String {
+        let re = Regex::new(pat).unwrap();
+        let ms = re.find_iter(text);
+        if ms.is_empty() {
+            return text.to_string();
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0usize;
+        for m in ms {
+            out.push_str(&text[last..m.start_byte()]);
+            out.push_str(&f(&m));
+            last = m.end_byte();
+        }
+        out.push_str(&text[last..]);
+        out
+    };
+    for (index, sup) in ['¹', '²', '³', '⁴', '⁵'].iter().enumerate() {
+        for (from, to) in [("ग", "क"), ("ज", "च"), ("ड", "ट"), ("द", "त"), ("ब", "प")] {
+            let pat = format!("{from}(?=[{VIRAMA}{DEP_VOWEL}]?{sup})");
+            data_out = sub_pat(&pat, &data_out, &|_| to.to_string());
+        }
+        let pat = format!("([कचटतप])([{VIRAMA}{DEP_VOWEL}]?){sup}");
+        data_out = sub_pat(&pat, &data_out, &|m| {
+            let c = m.group_text(&data_out, 1).unwrap().chars().next().unwrap();
+            let shifted = char::from_u32(c as u32 + index as u32).unwrap();
+            let mid = m.group_text(&data_out, 2).unwrap_or("");
+            format!("{shifted}{mid}")
+        });
+    }
+    data_out
 }
 
 #[cfg(test)]

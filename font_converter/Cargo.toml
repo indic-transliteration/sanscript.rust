@@ -1,0 +1,15 @@
+[package]
+name = "font_converter"
+version = "0.1.0"
+edition = "2021"
+readme = "README.md"
+description = "Legacy Indic and Indological font converters (Devanagari, Tamil, Telugu, IAST/LaTeX, OpenType visual reordering), generated from TOML tables."
+license = "MIT"
+repository = "https://github.com/indic-transliteration/sanscript.rust"
+homepage = "https://github.com/indic-transliteration/sanscript.rust"
+
+[dependencies]
+unicode-normalization = "0.1"
+
+[build-dependencies]
+toml = { version = "0.8", features = ["preserve_order"] }
