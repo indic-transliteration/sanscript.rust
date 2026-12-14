@@ -667,5 +667,10 @@ mod tests {
             .as_deref(),
             Some("अक्निः")
         );
+        // titus accented long r̥̄ (WIP fix from common_maps 4cc52bf).
+        assert_eq!(
+            transliterate_named("ŕ̥̄ r̥̀̄", "titus", "devanagari").as_deref(),
+            Some("ॠ᳓ ॠ᳙")
+        );
     }
 }

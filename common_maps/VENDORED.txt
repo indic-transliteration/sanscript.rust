@@ -3,7 +3,7 @@ indic_transliteration_py, a git submodule of
 https://github.com/indic-transliteration/common_maps).
 
 Vendored from: /home/vvasuki/gitland/indic-transliteration/indic_transliteration_py/indic_transliteration/sanscript/schemes/data
-Upstream common_maps commit: ce936cd6087e0c3cfe3fd68d7219cb1deffda67f
+Upstream common_maps commit: 4cc52bf12697c0b985b652d65e75888e55b3e935
 Files: brahmic/*.toml (65), roman/*.toml (24), _devanagari_vowel_to_marks.toml
 
 Refresh with: python3 scripts/vendor_common_maps.py
