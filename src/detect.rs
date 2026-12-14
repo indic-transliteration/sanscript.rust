@@ -57,6 +57,14 @@ impl DetectedScheme {
             _ => None,
         }
     }
+
+    /// The corresponding named scheme definition, when the crate has
+    /// tables for it (all detected ids: use with
+    /// `transliterate_with` or via `as_str()` with
+    /// `transliterate_named`).
+    pub fn to_scheme_def(&self) -> Option<&'static crate::SchemeDef> {
+        crate::scheme_by_name(self.as_str())
+    }
 }
 
 impl std::fmt::Display for DetectedScheme {

@@ -524,6 +524,50 @@ fn fix_lazy_anusvaara_direct(data_in: &str, omit_sam: bool, omit_yrl: bool) -> S
 }
 
 /// `Scheme.fix_lazy_anusvaara_except_padaantas`, with per-word fixing by
+/// the given named scheme.
+fn fix_lazy_anusvaara_except_padaantas_for_name(
+    scheme_name: &str,
+    data_in: &str,
+    omit_sam: bool,
+    omit_yrl: bool,
+) -> Option<String> {
+    if crate::scheme_by_name(scheme_name).is_none() {
+        return None;
+    }
+    let mut lines_out: Vec<String> = Vec::new();
+    for line in data_in.split('\n') {
+        let initial_space: String = line.chars().take_while(|&c| py_isspace(c)).collect();
+        let final_space: String = line.chars().rev().take_while(|&c| py_isspace(c)).collect();
+        let words: Vec<&str> = line.split(|c: char| py_isspace(c)).filter(|w| !w.is_empty()).collect();
+        let mut fixed_words: Vec<String> = Vec::new();
+        for word in words {
+            if word.ends_with('ं') {
+                let stem = &word[..word.len() - 'ं'.len_utf8()];
+                let mut fixed = fix_lazy_anusvaara_for_scheme_name(
+                    scheme_name,
+                    stem,
+                    omit_sam,
+                    omit_yrl,
+                    false,
+                )?;
+                fixed.push('ं');
+                fixed_words.push(fixed);
+            } else {
+                fixed_words.push(fix_lazy_anusvaara_for_scheme_name(
+                    scheme_name,
+                    word,
+                    omit_sam,
+                    omit_yrl,
+                    false,
+                )?);
+            }
+        }
+        lines_out.push(format!("{}{}{}", initial_space, fixed_words.join(" "), final_space));
+    }
+    Some(lines_out.join("\n"))
+}
+
+/// `Scheme.fix_lazy_anusvaara_except_padaantas`, with per-word fixing by
 /// the given scheme (via [`fix_lazy_anusvaara_for_scheme`] with
 /// `ignore_padaanta=false`, exactly as the Python base class does).
 fn fix_lazy_anusvaara_except_padaantas_for(
@@ -532,31 +576,8 @@ fn fix_lazy_anusvaara_except_padaantas_for(
     omit_sam: bool,
     omit_yrl: bool,
 ) -> String {
-    let mut lines_out: Vec<String> = Vec::new();
-    for line in data_in.split('\n') {
-        let initial_space: String = line.chars().take_while(|&c| py_isspace(c)).collect();
-        // Python quirk (faithfully kept): final_space is built from the
-        // reversed line without re-reversing, so mixed trailing
-        // whitespace (" \t" / "\t ") is emitted swapped.
-        let final_space: String = line.chars().rev().take_while(|&c| py_isspace(c)).collect();
-        let words: Vec<&str> = line.split(|c: char| py_isspace(c)).filter(|w| !w.is_empty()).collect();
-        let mut fixed_words: Vec<String> = Vec::new();
-        for word in words {
-            if word.ends_with('ं') {
-                let stem = &word[..word.len() - 'ं'.len_utf8()];
-                let mut fixed =
-                    fix_lazy_anusvaara_for_scheme(scheme, stem, omit_sam, omit_yrl, false);
-                fixed.push('ं');
-                fixed_words.push(fixed);
-            } else {
-                fixed_words.push(fix_lazy_anusvaara_for_scheme(
-                    scheme, word, omit_sam, omit_yrl, false,
-                ));
-            }
-        }
-        lines_out.push(format!("{}{}{}", initial_space, fixed_words.join(" "), final_space));
-    }
-    lines_out.join("\n")
+    fix_lazy_anusvaara_except_padaantas_for_name(scheme.name(), data_in, omit_sam, omit_yrl)
+        .expect("enum scheme names are built in")
 }
 
 /// `Scheme.fix_lazy_anusvaara_except_padaantas` for Devanagari text.
@@ -582,6 +603,30 @@ pub fn fix_lazy_anusvaara(
     }
 }
 
+/// `Scheme.fix_lazy_anusvaara` for any named scheme (`None` if unknown).
+pub fn fix_lazy_anusvaara_for_scheme_name(
+    scheme_name: &str,
+    data_in: &str,
+    omit_sam: bool,
+    omit_yrl: bool,
+    ignore_padaanta: bool,
+) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(fix_lazy_anusvaara(data_in, omit_sam, omit_yrl, ignore_padaanta));
+    }
+    if ignore_padaanta {
+        return fix_lazy_anusvaara_except_padaantas_for_name(
+            scheme_name,
+            data_in,
+            omit_sam,
+            omit_yrl,
+        );
+    }
+    let deva = crate::transliterate_named(data_in, scheme_name, "devanagari")?;
+    let fixed = fix_lazy_anusvaara(&deva, omit_sam, omit_yrl, true);
+    crate::transliterate_named(&fixed, "devanagari", scheme_name)
+}
+
 /// `Scheme.fix_lazy_anusvaara` for any scheme this crate supports,
 /// mirroring the Python dispatch (base class transliterates to
 /// Devanagari; `DevanagariScheme` overrides with the direct version).
@@ -592,17 +637,8 @@ pub fn fix_lazy_anusvaara_for_scheme(
     omit_yrl: bool,
     ignore_padaanta: bool,
 ) -> String {
-    if scheme == Scheme::Devanagari {
-        return fix_lazy_anusvaara(data_in, omit_sam, omit_yrl, ignore_padaanta);
-    }
-    if ignore_padaanta {
-        return fix_lazy_anusvaara_except_padaantas_for(scheme, data_in, omit_sam, omit_yrl);
-    }
-    let deva = crate::transliterate(data_in, scheme, Scheme::Devanagari);
-    // Python base class calls the Devanagari method with the default
-    // ignore_padaanta=True here.
-    let fixed = fix_lazy_anusvaara(&deva, omit_sam, omit_yrl, true);
-    crate::transliterate(&fixed, Scheme::Devanagari, scheme)
+    fix_lazy_anusvaara_for_scheme_name(scheme.name(), data_in, omit_sam, omit_yrl, ignore_padaanta)
+        .expect("enum scheme names are built in")
 }
 
 /// `DevanagariScheme.force_lazy_anusvaara`.
@@ -680,27 +716,42 @@ pub fn force_lazy_anusvaara(data_in: &str) -> String {
     out
 }
 
+/// `Scheme.force_lazy_anusvaara` for any named scheme (`None` if unknown).
+pub fn force_lazy_anusvaara_for_scheme_name(scheme_name: &str, data_in: &str) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(force_lazy_anusvaara(data_in));
+    }
+    let deva = crate::transliterate_named(data_in, scheme_name, "devanagari")?;
+    let fixed = force_lazy_anusvaara(&deva);
+    crate::transliterate_named(&fixed, "devanagari", scheme_name)
+}
+
 /// `Scheme.force_lazy_anusvaara` for any supported scheme (the Python
 /// base class transliterates via Devanagari; `DevanagariScheme`
 /// overrides with the direct version).
 pub fn force_lazy_anusvaara_for_scheme(scheme: Scheme, data_in: &str) -> String {
-    if scheme == Scheme::Devanagari {
-        return force_lazy_anusvaara(data_in);
+    force_lazy_anusvaara_for_scheme_name(scheme.name(), data_in)
+        .expect("enum scheme names are built in")
+}
+
+/// `Scheme.replace_terminal_anusvaara` for any named scheme (`None` if unknown).
+pub fn replace_terminal_anusvaara_for_scheme_name(
+    scheme_name: &str,
+    data_in: &str,
+) -> Option<String> {
+    let deva = crate::transliterate_named(data_in, scheme_name, "devanagari")?;
+    if let Some(stem) = deva.strip_suffix('ं') {
+        let replaced = format!("{stem}म्");
+        crate::transliterate_named(&replaced, "devanagari", scheme_name)
+    } else {
+        Some(data_in.to_string())
     }
-    let deva = crate::transliterate(data_in, scheme, Scheme::Devanagari);
-    let fixed = force_lazy_anusvaara(&deva);
-    crate::transliterate(&fixed, Scheme::Devanagari, scheme)
 }
 
 /// `Scheme.replace_terminal_anusvaara` for any supported scheme.
 pub fn replace_terminal_anusvaara_for_scheme(scheme: Scheme, data_in: &str) -> String {
-    let deva = crate::transliterate(data_in, scheme, Scheme::Devanagari);
-    if let Some(stem) = deva.strip_suffix('ं') {
-        let replaced = format!("{stem}म्");
-        crate::transliterate(&replaced, Scheme::Devanagari, scheme)
-    } else {
-        data_in.to_string()
-    }
+    replace_terminal_anusvaara_for_scheme_name(scheme.name(), data_in)
+        .expect("enum scheme names are built in")
 }
 
 /// `Scheme.replace_terminal_anusvaara` for Devanagari text.

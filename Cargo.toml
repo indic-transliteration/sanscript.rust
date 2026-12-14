@@ -1,13 +1,19 @@
 [package]
 name = "sanscript"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
-description = "Rust port of indic-transliteration's sanscript: transliteration between Harvard-Kyoto, ISO 15919, IAST, OPTITRANS and Devanagari, plus Devanagari scheme/accent helpers and scheme detection, byte-compatible with the Python package."
+description = "Rust port of indic-transliteration's sanscript: transliteration for all 89 common_maps schemes (65 Brahmic scripts and 24 romanizations, generated from the common_maps TOMLs), plus Devanagari scheme/accent helpers and scheme detection, byte-compatible with the Python package."
 license = "MIT"
 repository = "https://github.com/indic-transliteration/sanscript.rust"
 homepage = "https://github.com/indic-transliteration/sanscript.rust"
 
 [dependencies]
+
+# Build-time only: parses the vendored common_maps TOMLs in common_maps/
+# and generates the scheme tables (see build.rs). Not compiled into the
+# library, and build scripts run on the host even for wasm32 targets.
+[build-dependencies]
+toml = { version = "0.8", features = ["preserve_order"] }
 
 [profile.release]
 lto = true

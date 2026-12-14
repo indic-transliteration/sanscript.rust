@@ -1,0 +1,12 @@
+Vendored copy of the `common_maps` TOML scheme files (schemes/data in
+indic_transliteration_py, a git submodule of
+https://github.com/indic-transliteration/common_maps).
+
+Vendored from: /home/vvasuki/gitland/indic-transliteration/indic_transliteration_py/indic_transliteration/sanscript/schemes/data
+Upstream common_maps commit: ce936cd6087e0c3cfe3fd68d7219cb1deffda67f
+Files: brahmic/*.toml (65), roman/*.toml (24), _devanagari_vowel_to_marks.toml
+
+Refresh with: python3 scripts/vendor_common_maps.py
+Do not edit these files by hand; edit upstream common_maps and re-vendor.
+build.rs reads this directory at compile time and generates the scheme
+tables; no generated tables are committed.

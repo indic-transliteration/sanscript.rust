@@ -69,18 +69,6 @@ pub(crate) fn apply_shortcuts(data_in: &str, shortcuts: &[(&str, &str)]) -> Stri
     data
 }
 
-/// `Scheme.unapply_shortcuts` (single-string shortcut values).
-pub(crate) fn unapply_shortcuts(data_in: &str, shortcuts: &[(&str, &str)]) -> String {
-    let mut data = data_in.to_string();
-    for (key, alt) in shortcuts {
-        if key.contains(alt) {
-            data = data.replace(key, alt);
-        }
-        data = data.replace(alt, key);
-    }
-    data
-}
-
 struct OptitransTables {
     consonants: &'static [(&'static str, &'static str)],
     extra_consonants: &'static [(&'static str, &'static str)],
