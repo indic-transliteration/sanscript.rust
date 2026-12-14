@@ -59,6 +59,10 @@ def main():
         shutil.copytree(src / kind, target)
     shutil.copy2(src / '_devanagari_vowel_to_marks.toml',
                  dest / '_devanagari_vowel_to_marks.toml')
+    ta_sa_src = src / 'ta_sa' / 'manual.tsv'
+    if ta_sa_src.is_file():
+        (dest / 'ta_sa').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ta_sa_src, dest / 'ta_sa' / 'manual.tsv')
 
     try:
         commit = subprocess.run(

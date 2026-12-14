@@ -34,6 +34,7 @@ pub mod mapper;
 pub mod optitrans;
 pub mod scheme;
 pub mod scheme_helpers;
+pub mod tamil;
 mod nfc_compose;
 mod regexmini;
 #[allow(dead_code)] // generated legacy consts, only some are referenced
@@ -84,6 +85,10 @@ pub use scheme_helpers::{
     approximate_visargas_for_scheme_name, capitalizable_get_standard_form,
     fix_itrans_lazy_anusvaara, get_double_lettered, mark_off_non_indic_in_line,
     optitrans_to_lay_indian, unapply_shortcuts_for_scheme, VisargaApproximation,
+};
+pub use tamil::{
+    fix_mistransliterations, manipravaalify, tamil_transcribe_preprocess, transliterate_tamil,
+    transliterate_tamil_with_options, TamilTranscribeMode, TamilTransliterateOptions,
 };
 
 /// The eight schemes with dedicated enum variants (the historical
