@@ -127,6 +127,6 @@ mod tests {
         assert_eq!(decode_suntommy_tamil("ðô¡èÀ‹ âOò ðKè£óƒèÀ‹"), "பலன்களும் எளிய பரிகாரங்களும்");
         assert_eq!(decode_shree_tam_tamil("ö£õ¸ÍhUP® Az¯õ¯® ‚ ƒ † ‡†ú"), "பொருளடக்கம் அத்யாயம் ஶீ ஶ் ஶ ஶிஶு");
         assert_eq!(reorder_tamil_visual("ெபாிதும்"), "பெரிதும்");
-        assert_eq!(decode_shree_dev7("bÈz> JÉ>o BÝâboÄOm BÝâbwEÄOm èhñd mÖþø", false), "लड्डू गड्ढे इन्फ्लेञ्जा इन्फ्लुएञ्जा ह्रस्व ाद्गुह्य");
+        assert_eq!(decode_shree_dev7("bÈz> JÉ>o BÝâboÄOm BÝâbwEÄOm èhñd mÖþø nT‹>Zo", false), "लड्डू गड्ढे इन्फ्लेञ्जा इन्फ्लुएञ्जा ह्रस्व ाद्गुह्य पढ़ने");
     }
 }
