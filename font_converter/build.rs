@@ -262,6 +262,7 @@ fn main() {
         ("bamini_font_families", "BAMINI_FONT_FAMILIES"),
         ("vanavil_font_families", "VANAVIL_FONT_FAMILIES"),
         ("suntommy_font_families", "SUNTOMMY_FONT_FAMILIES"),
+        ("shree_tam_font_families", "SHREE_TAM_FONT_FAMILIES"),
     ] {
         emit_str_slice(&mut out, name, &str_list(&t, k));
     }
@@ -290,6 +291,7 @@ fn main() {
         ("bamini_char_map", "BAMINI_CHAR_MAP", true),
         ("vanavil_char_map", "VANAVIL_CHAR_MAP", true),
         ("suntommy_char_map", "SUNTOMMY_CHAR_MAP", true),
+        ("shree_tam_char_map", "SHREE_TAM_CHAR_MAP", true),
         ("egrantamil_glyph_name_map", "EGRANTAMIL_GLYPH_NAME_MAP", false),
         ("latha_glyph_name_map", "LATHA_GLYPH_NAME_MAP", false),
         ("latha_pdf_ligature_map", "LATHA_PDF_LIGATURE_MAP", true),

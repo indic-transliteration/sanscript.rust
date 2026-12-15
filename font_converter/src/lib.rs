@@ -54,14 +54,15 @@ pub use shusha::{decode_shusha, SHUSHA_FONT_FAMILIES, SHUSHA_FULL_MAP, SHUSHA_HA
 pub use tamil::{
     decode_adhawin_tamil, decode_arial_unicode_tamil, decode_bamini_tamil, decode_egrantamil,
     decode_inai_tamil, decode_inai_tamil_runs, decode_latha_glyph_name, decode_latha_pdf_tamil,
-    decode_mylai_sri_tamil, decode_suntommy_tamil, decode_tam_tamil, decode_tm_tt_tamil,
-    decode_tscii_tamil, decode_vanavil_tamil, reorder_inai_tamil_sentinels, reorder_tamil_visual,
-    ADHAWIN_CHAR_MAP, ADHAWIN_FONT_FAMILIES, ARIAL_UNICODE_TAMIL_GLYPH_MAP, BAMINI_CHAR_MAP,
-    BAMINI_FONT_FAMILIES, EGRANTAMIL_GLYPH_NAME_MAP, INAI_BASE_CHAR_MAP, INAI_CID_CHAR_MAP,
-    INAI_FONT_FAMILIES, INAI_WINANSI_CHAR_MAP, LATHA_GLYPH_NAME_MAP, LATHA_PDF_LIGATURE_MAP,
-    MYLAI_SRI_CHAR_MAP, MYLAI_SRI_FONT_FAMILIES, NIRMALA_TAMIL_GLYPH_MAP, SUNTOMMY_CHAR_MAP,
-    SUNTOMMY_FONT_FAMILIES, TAM_CHAR_MAP, TAM_FONT_FAMILIES, TM_TT_CHAR_MAP, TM_TT_FONT_FAMILIES,
-    VANAVIL_CHAR_MAP, VANAVIL_FONT_FAMILIES,
+    decode_mylai_sri_tamil, decode_shree_tam_tamil, decode_suntommy_tamil, decode_tam_tamil,
+    decode_tm_tt_tamil, decode_tscii_tamil, decode_vanavil_tamil, reorder_inai_tamil_sentinels,
+    reorder_tamil_visual, ADHAWIN_CHAR_MAP, ADHAWIN_FONT_FAMILIES, ARIAL_UNICODE_TAMIL_GLYPH_MAP,
+    BAMINI_CHAR_MAP, BAMINI_FONT_FAMILIES, EGRANTAMIL_GLYPH_NAME_MAP, INAI_BASE_CHAR_MAP,
+    INAI_CID_CHAR_MAP, INAI_FONT_FAMILIES, INAI_WINANSI_CHAR_MAP, LATHA_GLYPH_NAME_MAP,
+    LATHA_PDF_LIGATURE_MAP, MYLAI_SRI_CHAR_MAP, MYLAI_SRI_FONT_FAMILIES, NIRMALA_TAMIL_GLYPH_MAP,
+    SHREE_TAM_CHAR_MAP, SHREE_TAM_FONT_FAMILIES, SUNTOMMY_CHAR_MAP, SUNTOMMY_FONT_FAMILIES,
+    TAM_CHAR_MAP, TAM_FONT_FAMILIES, TM_TT_CHAR_MAP, TM_TT_FONT_FAMILIES, VANAVIL_CHAR_MAP,
+    VANAVIL_FONT_FAMILIES,
 };
 pub use velthuis_dvng::{
     decode_velthuis_dvng_glyph_name, decode_velthuis_dvng_glyph_names, finalize_velthuis_dvng_text,
@@ -124,5 +125,8 @@ mod tests {
         assert_eq!(decode_bamini_tamil("bghUslf;fk;", true), "பொருளடக்கம்");
         assert_eq!(decode_vanavil_tamil("$kJgant kAhÉ¤th‹ Éšÿ® elhö®"), "ஸ்ரீமதுபயவே மஹாவித்வான் வில்லூர் நடாதூர்");
         assert_eq!(decode_suntommy_tamil("ðô¡èÀ‹ âOò ðKè£óƒèÀ‹"), "பலன்களும் எளிய பரிகாரங்களும்");
+        assert_eq!(decode_shree_tam_tamil("ö£õ¸ÍhUP® Az¯õ¯® ‚ ƒ † ‡†ú"), "பொருளடக்கம் அத்யாயம் ஶீ ஶ் ஶ ஶிஶு");
+        assert_eq!(reorder_tamil_visual("ெபாிதும்"), "பெரிதும்");
+        assert_eq!(decode_shree_dev7("bÈz> JÉ>o BÝâboÄOm BÝâbwEÄOm èhñd mÖþø", false), "लड्डू गड्ढे इन्फ्लेञ्जा इन्फ्लुएञ्जा ह्रस्व ाद्गुह्य");
     }
 }

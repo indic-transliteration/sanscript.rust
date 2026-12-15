@@ -13,6 +13,7 @@ pub const TM_TT_FONT_FAMILIES: &[&str] = tables::TM_TT_FONT_FAMILIES;
 pub const BAMINI_FONT_FAMILIES: &[&str] = tables::BAMINI_FONT_FAMILIES;
 pub const VANAVIL_FONT_FAMILIES: &[&str] = tables::VANAVIL_FONT_FAMILIES;
 pub const SUNTOMMY_FONT_FAMILIES: &[&str] = tables::SUNTOMMY_FONT_FAMILIES;
+pub const SHREE_TAM_FONT_FAMILIES: &[&str] = tables::SHREE_TAM_FONT_FAMILIES;
 
 pub const TAM_CHAR_MAP: &[(&str, &str)] = tables::TAM_CHAR_MAP;
 pub const INAI_BASE_CHAR_MAP: &[(&str, &str)] = tables::INAI_BASE_CHAR_MAP;
@@ -24,6 +25,7 @@ pub const TM_TT_CHAR_MAP: &[(&str, &str)] = tables::TM_TT_CHAR_MAP;
 pub const BAMINI_CHAR_MAP: &[(&str, &str)] = tables::BAMINI_CHAR_MAP;
 pub const VANAVIL_CHAR_MAP: &[(&str, &str)] = tables::VANAVIL_CHAR_MAP;
 pub const SUNTOMMY_CHAR_MAP: &[(&str, &str)] = tables::SUNTOMMY_CHAR_MAP;
+pub const SHREE_TAM_CHAR_MAP: &[(&str, &str)] = tables::SHREE_TAM_CHAR_MAP;
 pub const EGRANTAMIL_GLYPH_NAME_MAP: &[(&str, &str)] = tables::EGRANTAMIL_GLYPH_NAME_MAP;
 pub const LATHA_GLYPH_NAME_MAP: &[(&str, &str)] = tables::LATHA_GLYPH_NAME_MAP;
 pub const LATHA_PDF_LIGATURE_MAP: &[(&str, &str)] = tables::LATHA_PDF_LIGATURE_MAP;
@@ -143,7 +145,10 @@ pub fn decode_latha_glyph_name(glyph_name: &str) -> Option<String> {
 }
 
 pub fn reorder_tamil_visual(text: &str) -> String {
-    apply_prebase_rules(text, '\u{0bc6}', '\u{0bc7}', '\u{0bc8}', '\u{0bd7}', false, false, false)
+    let normalized = text
+        .replace("\u{0bbe}\u{0bbf}", "ரி")
+        .replace("\u{0bbe}\u{0bc0}", "ரீ");
+    apply_prebase_rules(&normalized, '\u{0bc6}', '\u{0bc7}', '\u{0bc8}', '\u{0bd7}', false, false, false)
 }
 
 pub fn decode_tam_tamil(text: &str) -> String {
@@ -398,5 +403,13 @@ pub fn decode_suntommy_tamil(text: &str) -> String {
     }
     let pre = text.replace("àø", "ஹ");
     let s = adhawin_prebase(&translate_chars(&pre, tables::SUNTOMMY_CHAR_MAP_CHARS));
+    finish_sentinels(&s)
+}
+
+pub fn decode_shree_tam_tamil(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    let s = adhawin_prebase(&translate_chars(text, tables::SHREE_TAM_CHAR_MAP_CHARS));
     finish_sentinels(&s)
 }
