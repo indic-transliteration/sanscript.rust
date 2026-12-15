@@ -118,7 +118,12 @@ mod tests {
         );
         assert_eq!(decode_inai_tamil("£b»bµ\u{0097}iß", false, true), "நாராயணனே");
         assert_eq!(decode_inai_tamil_runs(&[("e", true), ("©¼µ£", false), ("m", true), ("π", false)]), "பெரியநம்பி");
-        assert_eq!(decode_mylai_sri_tamil("!mEt rama{jay nm@"), "ஸ்ரீமதே ராமாநுஜாய நம:");
+        assert_eq!(decode_mylai_sri_tamil("!mEt ramaNjay nm@"), "ஸ்ரீமதே ராமாநுஜாய நம:");
+        // Tirukkural (Sivaya Subramuniyaswami) Mylai-Sri subset: `<`=ு, `P`=கூ, `V`=சூ, `{`=னு, `N`=நு, `Y`+மு/ரு/ளு=மூ/ரூ/ளூ.
+        assert_eq!(decode_mylai_sri_tamil("kdv<qf vazftfT"), "கடவுள் வாழ்த்து");
+        assert_eq!(decode_mylai_sri_tamil("'[f{mf"), "என்னும்");
+        assert_eq!(decode_mylai_sri_tamil("p<bmf PbaAm"), "புறம் கூறாமை");
+        assert_eq!(decode_mylai_sri_tamil("YM[fB"), "மூன்று");
         assert_eq!(decode_adhawin_tamil("ó¡\u{0304}½²!"), "அழகனே!");
         assert_eq!(decode_tm_tt_tamil("c B[YkRô¬u"), "ஸ்ரீ ஆளவந்தாரின்");
         assert_eq!(decode_bamini_tamil("fy;g ]_j;uk; MFk;.", false), "கல்ப ஸூத்ரம் ஆகும்.");

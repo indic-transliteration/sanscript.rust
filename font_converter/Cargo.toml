@@ -1,6 +1,6 @@
 [package]
 name = "font_converter"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 readme = "README.md"
 description = "Legacy Indic and Indological font converters (Devanagari, Tamil, Telugu, IAST/LaTeX, OpenType visual reordering), generated from TOML tables."

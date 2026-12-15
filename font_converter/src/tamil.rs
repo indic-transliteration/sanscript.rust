@@ -320,15 +320,46 @@ pub fn decode_mylai_sri_tamil(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let pre = text
+    // `Y` is a zero-width preposed ூ sign for the following consonant
+    // (Tirukkural Mylai-Sri subset): YM/YR/YQ/Yv = மூ/ரூ/ளூ/வூ.
+    let mut pre_y = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == 'Y' {
+            match chars.peek() {
+                Some('M') => {
+                    chars.next();
+                    pre_y.push_str("மூ");
+                    continue;
+                }
+                Some('R') => {
+                    chars.next();
+                    pre_y.push_str("ரூ");
+                    continue;
+                }
+                Some('Q') => {
+                    chars.next();
+                    pre_y.push_str("ளூ");
+                    continue;
+                }
+                Some('v') => {
+                    chars.next();
+                    pre_y.push_str("வூ");
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        pre_y.push(c);
+    }
+    let pre = pre_y
         .replace("W\\", "W")
         .replace("af", "rf")
         .replace("ai", "ri")
         .replace("aI", "rI");
     let mut s = translate_chars(&pre, tables::MYLAI_SRI_CHAR_MAP_CHARS)
         .replace("நூூ", "நூ")
-        .replace("ுூ", "ூ")
-        .replace("வயு", "வு");
+        .replace("ுூ", "ூ");
     s = adhawin_prebase(&s);
     finish_sentinels(&s)
 }
