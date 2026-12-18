@@ -106,6 +106,20 @@ fn pre_normalize_tamil(text: &str) -> String {
         .replace("ௌ", "ௌ")
         .replace("ௗெ", "ௌ");
     s = s.replace("ஸ²", "ஶ").replace("ஷ²", "ஶ").replace('꞉', "ஃ");
+    static SUP34_MATRA_RE: OnceLock<Regex> = OnceLock::new();
+    static SUP2_NON_RL_MATRA_RE: OnceLock<Regex> = OnceLock::new();
+    static SUP2_RL_NON_U_MATRA_RE: OnceLock<Regex> = OnceLock::new();
+    let sup34_re = SUP34_MATRA_RE
+        .get_or_init(|| Regex::new("([ாிீுூெேைொோௌ])([³⁴])").expect("sup34 matra regex"));
+    let sup2_re = SUP2_NON_RL_MATRA_RE.get_or_init(|| {
+        Regex::new("(?<![ரல])([ாிீுூெேைொோௌ])(²)").expect("sup2 matra regex")
+    });
+    let sup2_rl_re = SUP2_RL_NON_U_MATRA_RE.get_or_init(|| {
+        Regex::new("(?<=[ரல])([ாிீெேைொோௌ])(²)").expect("sup2 rl matra regex")
+    });
+    s = sub_lit(sup34_re, &s, "\\2\\1");
+    s = sub_lit(sup2_re, &s, "\\2\\1");
+    s = sub_lit(sup2_rl_re, &s, "\\2\\1");
     s.replace(['\u{02bc}', 'ˇ', 'ˆ', '˘', '\u{00b7}'], "")
 }
 
@@ -139,17 +153,17 @@ fn compile_transcribe_regexes(c_char: &str) -> TranscribeRegexes {
 
     let voicing_post_vowel_or_cons = std::array::from_fn(|i| {
         make_re(format!(
-            "({vowels}|{consonants}|{aytham}){}(?!{vir})",
+            "({vowels}|{consonants}|{aytham}){}(?!{vir}|[²³⁴])",
             con_unvoiced[i]
         ))
     });
     let voicing_post_sup3 =
-        std::array::from_fn(|i| make_re(format!("(³){}(?!{vir})", con_unvoiced[i])));
+        std::array::from_fn(|i| make_re(format!("(³){}(?!{vir}|[²³⁴])", con_unvoiced[i])));
     let voicing_post_nasal = std::array::from_fn(|i| {
-        make_re(format!("({}){vir}{}", nasals_group[i], con_unvoiced[i]))
+        make_re(format!("({}){vir}{}(?![²³⁴])", nasals_group[i], con_unvoiced[i]))
     });
     let voicing_post_medial = std::array::from_fn(|i| {
-        make_re(format!("({medials}){vir}{}(?!{vir})", con_unvoiced[i]))
+        make_re(format!("({medials}){vir}{}(?!{vir}|[²³⁴])", con_unvoiced[i]))
     });
 
     TranscribeRegexes {
@@ -158,13 +172,13 @@ fn compile_transcribe_regexes(c_char: &str) -> TranscribeRegexes {
         sup3_run: make_re("³+".to_string()),
         voicing_post_nasal,
         voicing_post_medial,
-        intervocalic_ca: make_re(format!("(?<!(?:ச|ற|ட){vir})ச(?!{vir})")),
-        punct_ca: make_re(format!("(ச்)((?:{punct})+)({c_char})")),
-        punct_nja: make_re(format!("(ஞ்)((?:{punct})+)({c_char})")),
-        punct_nga: make_re(format!("(ங்)((?:{punct})+)(க)")),
-        punct_nna: make_re(format!("(ண்)((?:{punct})+)(ட)")),
-        punct_na: make_re(format!("(ந்)((?:{punct})+)(த)")),
-        post_rra_ca: make_re(format!("([டற]்)(\\s)({c_char})")),
+        intervocalic_ca: make_re(format!("(?<!(?:ச|ற|ட){vir})ச(?!{vir}|[²³⁴])")),
+        punct_ca: make_re(format!("(ச்)((?:{punct})+)({c_char})(?![²³⁴])")),
+        punct_nja: make_re(format!("(ஞ்)((?:{punct})+)({c_char})(?![²³⁴])")),
+        punct_nga: make_re(format!("(ங்)((?:{punct})+)(க)(?![²³⁴])")),
+        punct_nna: make_re(format!("(ண்)((?:{punct})+)(ட)(?![²³⁴])")),
+        punct_na: make_re(format!("(ந்)((?:{punct})+)(த)(?![²³⁴])")),
+        post_rra_ca: make_re(format!("([டற]்)(\\s)({c_char})(?![²³⁴])")),
     }
 }
 
@@ -359,6 +373,11 @@ mod tests {
             ("திவ்யப்ரபந்தம்", "तिव्यप्रबन्दम्"),
             ("பபப", "पबब"),
             ("அகக", "अगग"),
+            ("சுக²", "सुख"),
+            ("மது⁴", "मधु"),
+            ("ரகு⁴", "रघु"),
+            ("ப⁴க³வத்", "भगवत्"),
+            ("ஸம்ப³ந்த⁴", "सम्बन्ध"),
             ("1. முதல் 2. இரண்டாம்.", "1. मुदल् 2. इरण्डाम्।"),
             (
                 "https://example.com/a.b?x=1",
