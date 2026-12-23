@@ -1,6 +1,6 @@
 [package]
 name = "sanscript"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 description = "Rust port of indic-transliteration's sanscript: transliteration for all 89 common_maps schemes (65 Brahmic scripts and 24 romanizations, generated from the common_maps TOMLs), plus Devanagari scheme/accent helpers and scheme detection, byte-compatible with the Python package."
 license = "MIT"

@@ -337,6 +337,52 @@ pub fn manipravaalify(text: &str) -> String {
     out
 }
 
+fn transliterate_marked_tamil_words(text: &str, from_scheme: &str, dest_script: &str, markers: &[char]) -> Option<String> {
+    if crate::scheme_by_name(dest_script).is_none() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut word_start: Option<usize> = None;
+    for (idx, ch) in text.char_indices() {
+        if ch.is_whitespace() {
+            if let Some(ws) = word_start.take() {
+                let token = &text[ws..idx];
+                if token.chars().any(|c| markers.contains(&c)) {
+                    let conv = transliterate_named(token, from_scheme, dest_script)?;
+                    out.push_str(&conv);
+                } else {
+                    out.push_str(token);
+                }
+            }
+            out.push(ch);
+        } else if word_start.is_none() {
+            word_start = Some(idx);
+        }
+    }
+    if let Some(ws) = word_start {
+        let token = &text[ws..];
+        if token.chars().any(|c| markers.contains(&c)) {
+            let conv = transliterate_named(token, from_scheme, dest_script)?;
+            out.push_str(&conv);
+        } else {
+            out.push_str(token);
+        }
+    }
+    Some(out)
+}
+
+/// Port of `TamilScheme.transliterate_subscripted`: transliterate whitespace-delimited
+/// words containing `₂`/`₃`/`₄` using `tamil_subscripted` -> `dest_script`.
+pub fn transliterate_tamil_subscripted(text: &str, dest_script: &str) -> Option<String> {
+    transliterate_marked_tamil_words(text, "tamil_subscripted", dest_script, &['₂', '₃', '₄'])
+}
+
+/// Port of `TamilScheme.transliterate_supercripted`: transliterate whitespace-delimited
+/// words containing `²`/`³`/`⁴` using `tamil_superscripted` -> `dest_script`.
+pub fn transliterate_tamil_superscripted(text: &str, dest_script: &str) -> Option<String> {
+    transliterate_marked_tamil_words(text, "tamil_superscripted", dest_script, &['²', '³', '⁴'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,5 +504,17 @@ mod tests {
         assert_eq!(manipravaalify("तर्म अर्त्त"), "धर्म अर्थ");
         assert_eq!(manipravaalify("मात्रु पित"), "मातृ पित");
         assert_eq!(manipravaalify("त्र्यम्बग"), "त्र्यम्बक");
+    }
+
+    #[test]
+    fn test_tamil_marked_word_transliteration() {
+        assert_eq!(
+            transliterate_tamil_subscripted("hello மது₄ world", "devanagari").unwrap(),
+            "hello मधु world"
+        );
+        assert_eq!(
+            transliterate_tamil_superscripted("hello மது⁴ world", "devanagari").unwrap(),
+            "hello मधु world"
+        );
     }
 }

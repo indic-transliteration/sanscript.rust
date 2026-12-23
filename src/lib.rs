@@ -63,7 +63,8 @@ pub use brahmic::{
     get_consonant_letters, get_consonant_letters_for_scheme_name, get_letters,
     get_letters_for_scheme_name, get_numerals, get_numerals_for_scheme_name,
     join_post_viraama, join_post_viraama_for_scheme_name, join_strings,
-    join_strings_for_scheme_name, remove_numerals_for_scheme_name,
+    join_strings_for_scheme_name, remove_numerals_for_scheme_name, remove_punctuation,
+    remove_punctuation_for_scheme_name, remove_svaras, remove_svaras_for_scheme_name,
     replace_terminal_anusvaara, replace_terminal_anusvaara_for_scheme,
     replace_terminal_anusvaara_for_scheme_name, split_vyanjanas_and_svaras,
     split_vyanjanas_and_svaras_default, split_vyanjanas_and_svaras_for_scheme_name,
@@ -88,6 +89,7 @@ pub use scheme_helpers::{
 };
 pub use tamil::{
     fix_mistransliterations, manipravaalify, tamil_transcribe_preprocess, transliterate_tamil,
+    transliterate_tamil_subscripted, transliterate_tamil_superscripted,
     transliterate_tamil_with_options, TamilTranscribeMode, TamilTransliterateOptions,
 };
 

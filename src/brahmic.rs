@@ -434,6 +434,39 @@ pub fn remove_punctuation(in_string: &str) -> String {
         .collect()
 }
 
+/// Strip Vedic svara marks in any named scheme (via Devanagari when needed).
+pub fn remove_svaras_for_scheme_name(scheme_name: &str, in_string: &str) -> Option<String> {
+    if scheme_name == "devanagari" {
+        return Some(remove_svaras(in_string));
+    }
+    let _ = scheme_by_name(scheme_name)?;
+    let dev = crate::transliterate_named(in_string, scheme_name, "devanagari")?;
+    let stripped = remove_svaras(&dev);
+    crate::transliterate_named(&stripped, "devanagari", scheme_name)
+}
+
+/// Strip sentence/verse punctuation (`.`, `।`, `॥`, `:`, `-`, plus the scheme's
+/// own danda/double-danda if any) in any named scheme.
+pub fn remove_punctuation_for_scheme_name(scheme_name: &str, in_string: &str) -> Option<String> {
+    let def = scheme_by_name(scheme_name)?;
+    let mut extras: Vec<char> = Vec::new();
+    for canonical in ["।", "॥"] {
+        if let Some(tok) = def.get("symbols", canonical) {
+            for c in tok.chars() {
+                if !extras.contains(&c) {
+                    extras.push(c);
+                }
+            }
+        }
+    }
+    Some(
+        in_string
+            .chars()
+            .filter(|c| !matches!(c, '.' | '।' | '॥' | ':' | '-') && !extras.contains(c))
+            .collect(),
+    )
+}
+
 /// `DevanagariScheme.fix_lazy_visarga`.
 pub fn fix_lazy_visarga(data_in: &str) -> String {
     // regex.sub(r'ः( *)([क-ङ])', r'ᳵ\1\2') then
@@ -1404,5 +1437,17 @@ mod tests {
             "grAmam"
         );
         assert_eq!(get_numerals().join(""), "०१२३४५६७८९");
+        assert_eq!(
+            remove_svaras_for_scheme_name("kannada", "ಅಗ್ನಿಮೀೞೇ").unwrap(),
+            "ಅಗ್ನಿಮೀೞೇ"
+        );
+        assert_eq!(
+            remove_svaras_for_scheme_name("devanagari", "अ॒ग्निमी॑ळे").unwrap(),
+            "अग्निमीळे"
+        );
+        assert_eq!(
+            remove_punctuation_for_scheme_name("telugu", "రామః। సీతా॥").unwrap(),
+            "రామః సీతా"
+        );
     }
 }

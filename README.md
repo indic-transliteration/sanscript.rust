@@ -94,10 +94,9 @@ assamese/persian_old: comment-list groups); Rust accepts them.
   `apply_roman_numerals`, `remove_svaras`, `remove_punctuation`,
   `remove_numerals`, `dot_for_numeric_ids`, `fix_lazy_visarga`,
   `fix_lazy_anusvaara` / `fix_lazy_anusvaara_except_padaantas` /
-  `force_lazy_anusvaara` (plus `*_for_scheme` variants that transliterate
-  via Devanagari like the Python base `Scheme`), `replace_terminal_anusvaara`,
-  `get_letters`. These helpers remain Devanagari-specific (the Python
-  versions are scheme-generic).
+  `force_lazy_anusvaara` (plus `*_for_scheme` / `*_for_scheme_name` variants covering any
+  built-in scheme), `replace_terminal_anusvaara`, `get_letters`, and
+  `transliterate_tamil_subscripted` / `transliterate_tamil_superscripted`.
 - Vedic accents (`sanscript::accent`): `to_us_accents` /
   `add_dependent_accents` (with `UsAccentParams` / `DependentAccentParams`
   mirroring the Python kwargs, incl. kampa/pluta decoding and the
