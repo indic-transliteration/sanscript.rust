@@ -574,6 +574,35 @@ mod tests {
     }
 
     #[test]
+    fn accent_order_around_yogavaahas() {
+        // Brahmic text has the accent after the anusvara or visarga, roman
+        // text has it on the vowel, whatever the script.
+        const ROMAN: &str = "ka\u{032d}ṃ na\u{0331}ḥ";
+        for (name, sample) in [
+            ("devanagari", "कं\u{0951} नः\u{0952}"),
+            ("bengali", "কং\u{0951} নঃ\u{0952}"),
+            ("gurmukhi", "ਕਂ\u{0a51} ਨਃ\u{0952}"),
+            ("sharada", "𑆑𑆁\u{0951} 𑆤𑆂\u{0952}"),
+        ] {
+            assert_eq!(
+                transliterate_named(sample, name, "iast").as_deref(),
+                Some(ROMAN),
+                "{name} -> iast"
+            );
+            assert_eq!(
+                transliterate_named(ROMAN, "iast", name).as_deref(),
+                Some(sample),
+                "iast -> {name}"
+            );
+        }
+        // An Ahom h must not be taken for a part of its visarga (h + virama).
+        assert_eq!(
+            transliterate_named("ka\u{032d}ha", "iast", "ahom").as_deref(),
+            Some("𑜀\u{0951}𑜑")
+        );
+    }
+
+    #[test]
     fn devanagari_to_optitrans_agrees_with_generic_engine() {
         // The specialized emitter remains public API (used directly by
         // downstream crates); the generic engine must agree with it.

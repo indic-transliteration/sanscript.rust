@@ -409,16 +409,10 @@ impl<'a> SchemeMap<'a> {
         map.non_marks_viraama.extend(vowels_snapshot);
 
         // Precompute swap char sets.
-        map.swap_pre_first = match from.group("yogavaahas") {
-            Some(pairs) => char_set(pairs.iter().map(|(k, _)| k.as_str())),
-            None => HashSet::new(),
-        };
+        map.swap_pre_first = yogavaaha_chars(from);
         map.swap_pre_second = char_set(map.accents.keys().map(|s| s.as_str()));
         map.swap_post_first = char_set(map.accents.values().map(|s| s.as_str()));
-        map.swap_post_second = match to.group("yogavaahas") {
-            Some(pairs) => char_set(pairs.iter().map(|(k, _)| k.as_str())),
-            None => HashSet::new(),
-        };
+        map.swap_post_second = yogavaaha_chars(to);
 
         // Precompute JS tamil_superscripted helpers if relevant.
         if from.name == "tamil_superscripted" || to.name == "tamil_superscripted" {
@@ -582,6 +576,21 @@ fn char_set<'a>(strings: impl Iterator<Item = &'a str>) -> HashSet<char> {
         set.extend(s.chars());
     }
     set
+}
+
+/// The yogavāhas as the scheme itself writes them (e.g. `ং` in Bengali).
+/// Longer ones are left out: the Ahom visarga `𑜑𑜫` is also plain `ह्`, so
+/// an accent next to it can't be placed safely.
+fn yogavaaha_chars(scheme: &SchemeDef) -> HashSet<char> {
+    let Some(pairs) = scheme.group("yogavaahas") else {
+        return HashSet::new();
+    };
+    char_set(
+        pairs
+            .iter()
+            .map(|(_, v)| v.as_str())
+            .filter(|v| v.chars().count() == 1),
+    )
 }
 
 fn swap_adjacent_char_sets(
