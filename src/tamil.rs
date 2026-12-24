@@ -517,4 +517,22 @@ mod tests {
             "hello मधु world"
         );
     }
+
+    #[test]
+    fn test_large_tamil_manipravaalify_linear_time() {
+        let sample = "ஸ்ரீ ஆதிவண்சடகோபயதீந்த்ரமகாதேசிகன் तिरुववतारம் வருடம் 512க்கு கலி 4982-வதான விக்கிரம வருடம் புரட்டாசி மாதம் 25 தேதி. धर्म अर्थ काम मोक्ष। ";
+        let big = sample.repeat(600); // ~125 KB mixed Tamil + Devanagari
+        let t0 = std::time::Instant::now();
+        let dev = transliterate_tamil(&big, "devanagari").unwrap();
+        let out = manipravaalify(&dev);
+        let elapsed = t0.elapsed();
+        assert!(out.contains("तिरुववतारम्"));
+        let limit = if cfg!(debug_assertions) { 15.0 } else { 5.0 };
+        assert!(
+            elapsed.as_secs_f64() < limit,
+            "125 KB transliterate_tamil + manipravaalify took {:?} (expected < {}s)",
+            elapsed,
+            limit
+        );
+    }
 }

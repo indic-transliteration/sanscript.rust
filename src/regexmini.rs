@@ -881,6 +881,12 @@ fn m(ast: &Ast, text: &[char], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
             out
         }
         Ast::Concat(nodes) => {
+            if let Some(first_non_zw) = nodes.iter().find(|n| !is_zero_width_ast(n)) {
+                let lf = compute_lead_filter(first_non_zw);
+                if !lf.matches_at(text, pos) {
+                    return Vec::new();
+                }
+            }
             let mut states: Vec<(usize, Caps)> = vec![(pos, caps.clone())];
             for node in nodes {
                 let mut next: Vec<(usize, Caps)> = Vec::new();
@@ -889,7 +895,11 @@ fn m(ast: &Ast, text: &[char], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
                         push_unique(&mut next, (p2, c2));
                     }
                 }
-                states = dedupe_states(next);
+                states = if next.len() <= 1 {
+                    next
+                } else {
+                    dedupe_states(next)
+                };
                 if states.is_empty() {
                     break;
                 }
@@ -929,16 +939,19 @@ fn m(ast: &Ast, text: &[char], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
             }
         }
         Ast::LookBehind(inner, positive) => {
+            let (start_min, start_max) = lookbehind_start_range(inner, text, pos);
             let mut found: Option<Caps> = None;
-            for s in (0..=pos).rev() {
-                for (end, c2) in m(inner, text, s, caps) {
-                    if end == pos {
-                        found = Some(c2);
+            if start_min <= start_max {
+                for s in (start_min..=start_max).rev() {
+                    for (end, c2) in m(inner, text, s, caps) {
+                        if end == pos {
+                            found = Some(c2);
+                            break;
+                        }
+                    }
+                    if found.is_some() {
                         break;
                     }
-                }
-                if found.is_some() {
-                    break;
                 }
             }
             match (*positive, found) {
@@ -954,6 +967,175 @@ fn m(ast: &Ast, text: &[char], pos: usize, caps: &Caps) -> Vec<(usize, Caps)> {
 pub(crate) struct Regex {
     ast: Ast,
     groups: usize,
+    lead: LeadFilter,
+}
+
+#[derive(Debug, Clone)]
+enum LeadFilter {
+    Any,
+    Char(char, bool),
+    Class(ClassSet),
+    AnyOf(Vec<LeadFilter>),
+}
+
+impl LeadFilter {
+    fn matches_at(&self, text: &[char], pos: usize) -> bool {
+        match self {
+            LeadFilter::Any => true,
+            LeadFilter::Char(c, fold) => pos < text.len() && char_eq(text[pos], *c, *fold),
+            LeadFilter::Class(set) => pos < text.len() && set.matches(text[pos]),
+            LeadFilter::AnyOf(opts) => opts.iter().any(|o| o.matches_at(text, pos)),
+        }
+    }
+}
+
+fn is_zero_width_ast(ast: &Ast) -> bool {
+    matches!(
+        ast,
+        Ast::Empty
+            | Ast::Start { .. }
+            | Ast::End { .. }
+            | Ast::StartAbs
+            | Ast::EndAbs
+            | Ast::WordBoundary { .. }
+            | Ast::LookAhead(_, _)
+            | Ast::LookBehind(_, _)
+    )
+}
+
+fn compute_lead_filter(ast: &Ast) -> LeadFilter {
+    match ast {
+        Ast::Literal(c, fold) => LeadFilter::Char(*c, *fold),
+        Ast::Class(set) => LeadFilter::Class(set.clone()),
+        Ast::Group(_, inner) => compute_lead_filter(inner),
+        Ast::Repeat { inner, min, .. } => {
+            if *min >= 1 {
+                compute_lead_filter(inner)
+            } else {
+                LeadFilter::Any
+            }
+        }
+        Ast::Concat(nodes) => {
+            for n in nodes {
+                if is_zero_width_ast(n) {
+                    continue;
+                }
+                return compute_lead_filter(n);
+            }
+            LeadFilter::Any
+        }
+        Ast::Alt(branches) => {
+            let mut opts = Vec::new();
+            for b in branches {
+                let lf = compute_lead_filter(b);
+                if matches!(lf, LeadFilter::Any) {
+                    return LeadFilter::Any;
+                }
+                match lf {
+                    LeadFilter::AnyOf(sub) => opts.extend(sub),
+                    other => opts.push(other),
+                }
+                if opts.len() > 24 {
+                    return LeadFilter::Any;
+                }
+            }
+            if opts.is_empty() {
+                LeadFilter::Any
+            } else {
+                LeadFilter::AnyOf(opts)
+            }
+        }
+        _ => LeadFilter::Any,
+    }
+}
+
+fn ast_char_bounds(ast: &Ast) -> (usize, Option<usize>) {
+    match ast {
+        Ast::Empty
+        | Ast::Start { .. }
+        | Ast::End { .. }
+        | Ast::StartAbs
+        | Ast::EndAbs
+        | Ast::WordBoundary { .. }
+        | Ast::LookAhead(_, _)
+        | Ast::LookBehind(_, _) => (0, Some(0)),
+        Ast::Literal(_, _) | Ast::Any { .. } | Ast::Class(_) => (1, Some(1)),
+        Ast::Group(_, inner) => ast_char_bounds(inner),
+        Ast::BackRef(_, _) => (0, None),
+        Ast::Concat(nodes) => {
+            let mut mn = 0usize;
+            let mut mx: Option<usize> = Some(0);
+            for n in nodes {
+                let (a, b) = ast_char_bounds(n);
+                mn = mn.saturating_add(a);
+                mx = mx.and_then(|x| b.and_then(|y| x.checked_add(y)));
+            }
+            (mn, mx)
+        }
+        Ast::Alt(branches) => {
+            if branches.is_empty() {
+                return (0, Some(0));
+            }
+            let mut mn = usize::MAX;
+            let mut mx: Option<usize> = Some(0);
+            for b in branches {
+                let (a, c) = ast_char_bounds(b);
+                mn = mn.min(a);
+                mx = mx.and_then(|x| c.map(|y| x.max(y)));
+            }
+            (if mn == usize::MAX { 0 } else { mn }, mx)
+        }
+        Ast::Repeat {
+            inner, min, max, ..
+        } => {
+            let (a, b) = ast_char_bounds(inner);
+            let mn = min.saturating_mul(a);
+            let mx = max.and_then(|m| b.and_then(|y| m.checked_mul(y)));
+            (mn, mx)
+        }
+    }
+}
+
+fn single_char_matches(ast: &Ast, ch: char) -> Option<bool> {
+    match ast {
+        Ast::Literal(c, fold) => Some(char_eq(ch, *c, *fold)),
+        Ast::Any { dotall } => Some(*dotall || ch != '\n'),
+        Ast::Class(set) => Some(set.matches(ch)),
+        _ => None,
+    }
+}
+
+fn lookbehind_start_range(inner: &Ast, text: &[char], pos: usize) -> (usize, usize) {
+    let (mn, mx) = ast_char_bounds(inner);
+    let end_s = pos.saturating_sub(mn);
+    if let Some(m_max) = mx {
+        return (pos.saturating_sub(m_max), end_s);
+    }
+    if let Ast::Concat(nodes) = inner {
+        if let Some(Ast::Repeat {
+            inner: tail,
+            min: 0,
+            max: None,
+            ..
+        }) = nodes.last()
+        {
+            if single_char_matches(tail, ' ').is_some() {
+                let mut prefix_max: Option<usize> = Some(0);
+                for n in &nodes[..nodes.len() - 1] {
+                    let (_, b) = ast_char_bounds(n);
+                    prefix_max = prefix_max.and_then(|x| b.and_then(|y| x.checked_add(y)));
+                }
+                if let Some(pmx) = prefix_max {
+                    let mut k = pos;
+                    while k > 0 && single_char_matches(tail, text[k - 1]) == Some(true) {
+                        k -= 1;
+                    }
+                    return (k.saturating_sub(pmx), end_s);
+                }
+            }
+        }
+    }
+    (0, end_s)
 }
 
 #[derive(Debug, Clone)]
@@ -1021,9 +1203,11 @@ impl Regex {
                 parser.pos
             ));
         }
+        let lead = compute_lead_filter(&ast);
         Ok(Regex {
             ast,
             groups: parser.groups,
+            lead,
         })
     }
 
@@ -1052,6 +1236,27 @@ impl Regex {
         vec![None; self.groups + 1]
     }
 
+    fn find_from_chars(
+        &self,
+        text: &str,
+        chars: &[char],
+        byte_of: &[usize],
+        start_char: usize,
+    ) -> Option<(usize, usize, Match)> {
+        let empty = self.empty_caps();
+        for s in start_char..=chars.len() {
+            if !self.lead.matches_at(chars, s) {
+                continue;
+            }
+            let results = m(&self.ast, chars, s, &empty);
+            if let Some((end, caps)) = results.into_iter().next() {
+                let mat = self.make_match(text, chars, byte_of, s, end, &caps);
+                return Some((s, end, mat));
+            }
+        }
+        None
+    }
+
     /// Search for the pattern anywhere in `text` starting at or after
     /// byte offset `start_byte`.
     pub fn find_from(&self, text: &str, start_byte: usize) -> Option<Match> {
@@ -1060,13 +1265,8 @@ impl Regex {
             .iter()
             .position(|&b| b >= start_byte)
             .unwrap_or(chars.len());
-        for s in start_char..=chars.len() {
-            let results = m(&self.ast, &chars, s, &self.empty_caps());
-            if let Some((end, caps)) = results.into_iter().next() {
-                return Some(self.make_match(text, &chars, &byte_of, s, end, &caps));
-            }
-        }
-        None
+        self.find_from_chars(text, &chars, &byte_of, start_char)
+            .map(|(_, _, mat)| mat)
     }
 
     /// Attempt a match anchored at byte offset `pos_byte` (the equivalent
@@ -1077,6 +1277,9 @@ impl Regex {
             .iter()
             .position(|&b| b == pos_byte)
             .unwrap_or(chars.len());
+        if !self.lead.matches_at(&chars, s) {
+            return None;
+        }
         let results = m(&self.ast, &chars, s, &self.empty_caps());
         results
             .into_iter()
@@ -1092,6 +1295,9 @@ impl Regex {
     /// Full match (Python `pattern.fullmatch`).
     pub fn fullmatch(&self, text: &str) -> Option<Match> {
         let (chars, byte_of) = char_to_byte_maps(text);
+        if !self.lead.matches_at(&chars, 0) {
+            return None;
+        }
         let results = m(&self.ast, &chars, 0, &self.empty_caps());
         for (end, caps) in results {
             if end == chars.len() {
@@ -1113,36 +1319,25 @@ impl Regex {
     /// Non-overlapping matches (Python `pattern.finditer`), advancing one
     /// character after an empty match.
     pub fn find_iter(&self, text: &str) -> Vec<Match> {
+        let (chars, byte_of) = char_to_byte_maps(text);
         let mut out = Vec::new();
-        let mut pos = 0usize;
-        loop {
-            let mat = match self.find_from(text, pos) {
-                Some(mt) => mt,
+        let mut pos_char = 0usize;
+        while pos_char <= chars.len() {
+            let (s, e, mat) = match self.find_from_chars(text, &chars, &byte_of, pos_char) {
+                Some(res) => res,
                 None => break,
             };
-            let (s, e) = (mat.start_byte(), mat.end_byte());
             out.push(mat);
             if e > s {
-                pos = e;
-            } else {
-                // Advance one char.
-                pos = text[e..]
-                    .char_indices()
-                    .nth(1)
-                    .map(|(i, _)| e + i)
-                    .unwrap_or(text.len());
-                if pos > text.len() {
+                pos_char = e;
+                if pos_char == chars.len() {
                     break;
                 }
-            }
-            if pos > text.len() {
-                break;
-            }
-            if pos == text.len() && e == text.len() && s != e {
-                break;
-            }
-            if pos == text.len() && out.last().map(|mt| mt.end_byte() == text.len() && mt.start_byte() == mt.end_byte()).unwrap_or(false) {
-                break;
+            } else {
+                if e == chars.len() {
+                    break;
+                }
+                pos_char = e + 1;
             }
         }
         out
