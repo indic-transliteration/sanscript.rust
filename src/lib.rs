@@ -53,7 +53,7 @@ pub use accent::{
     UsAccentParams,
 };
 pub use brahmic::{
-    apply_roman_numerals_for_scheme_name, do_vyanjana_svara_join_for_scheme_name,
+    apply_roman_numerals_for_scheme_name, delete_schwa, do_vyanjana_svara_join_for_scheme_name,
     dot_for_numeric_ids_for_scheme_name, fix_lazy_anusvaara,
     fix_lazy_anusvaara_except_padaantas, fix_lazy_anusvaara_for_scheme,
     fix_lazy_anusvaara_for_scheme_name, fix_lazy_visarga,
@@ -600,6 +600,51 @@ mod tests {
             transliterate_named("ka\u{032d}ha", "iast", "ahom").as_deref(),
             Some("𑜀\u{0951}𑜑")
         );
+    }
+
+    #[test]
+    fn malayalam_chillu_letters() {
+        assert_eq!(
+            transliterate_named("അവൻ", "malayalam", "iast").as_deref(),
+            Some("avan")
+        );
+        assert_eq!(
+            transliterate_named("അവൻ", "malayalam", "devanagari").as_deref(),
+            Some("अवन्")
+        );
+        assert_eq!(
+            transliterate_named("കാർ", "malayalam", "iast").as_deref(),
+            Some("kār")
+        );
+        assert_eq!(
+            transliterate_named("മെഡിക്കൽ", "malayalam", "iast").as_deref(),
+            Some("mèḍikkal")
+        );
+        // Pre-Unicode 5.1 encoding: consonant + virama + ZWJ.
+        assert_eq!(
+            transliterate_named("അവന്‍", "malayalam", "iast").as_deref(),
+            Some("avan")
+        );
+        // Every chillu matches explicit consonant + virama.
+        for (chillu, base) in [
+            ("ൺ", "ണ്"),
+            ("ൻ", "ന്"),
+            ("ർ", "ര്"),
+            ("ൽ", "ല്"),
+            ("ൾ", "ള്"),
+            ("ൿ", "ക്"),
+            ("ൔ", "മ്"),
+            ("ൕ", "യ്"),
+            ("ൖ", "ഴ്"),
+        ] {
+            for to in ["iast", "devanagari"] {
+                assert_eq!(
+                    transliterate_named(&format!("അ{chillu}"), "malayalam", to),
+                    transliterate_named(&format!("അ{base}"), "malayalam", to),
+                    "{chillu} -> {to}"
+                );
+            }
+        }
     }
 
     #[test]

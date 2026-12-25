@@ -1044,6 +1044,30 @@ fn itrans_js_pre(text: &str) -> String {
     s
 }
 
+fn replace_malayalam_chillu(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{0D7A}' => out.push_str("\u{0D23}\u{0D4D}"), // ൺ -> ണ്
+            '\u{0D7B}' => out.push_str("\u{0D28}\u{0D4D}"), // ൻ -> ന്
+            '\u{0D7C}' => out.push_str("\u{0D30}\u{0D4D}"), // ർ -> ര്
+            '\u{0D7D}' => out.push_str("\u{0D32}\u{0D4D}"), // ൽ -> ല്
+            '\u{0D7E}' => out.push_str("\u{0D33}\u{0D4D}"), // ൾ -> ള്
+            '\u{0D7F}' => out.push_str("\u{0D15}\u{0D4D}"), // ൿ -> ക്
+            '\u{0D54}' => out.push_str("\u{0D2E}\u{0D4D}"), // ൔ -> മ്
+            '\u{0D55}' => out.push_str("\u{0D2F}\u{0D4D}"), // ൕ -> യ്
+            '\u{0D56}' => out.push_str("\u{0D34}\u{0D4D}"), // ൖ -> ഴ്
+            '\u{0D4D}' if chars.peek() == Some(&'\u{200D}') => {
+                chars.next();
+                out.push('\u{0D4D}');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 fn brahmic_pre_fix<'a>(
     map: &SchemeMap,
     data: &'a str,
@@ -1057,6 +1081,16 @@ fn brahmic_pre_fix<'a>(
         }),
         "bengali" if data.contains('\u{09CE}') => {
             Cow::Owned(data.replace('\u{09CE}', "\u{09A4}\u{09CD}"))
+        }
+        "malayalam"
+            if data.chars().any(|c| {
+                matches!(
+                    c,
+                    '\u{0D54}'..='\u{0D56}' | '\u{0D7A}'..='\u{0D7F}' | '\u{200D}'
+                )
+            }) =>
+        {
+            Cow::Owned(replace_malayalam_chillu(data))
         }
         "telugu" if data.contains('\u{0C5D}') => {
             Cow::Owned(data.replace('\u{0C5D}', "\u{0C28}\u{0C4D}"))

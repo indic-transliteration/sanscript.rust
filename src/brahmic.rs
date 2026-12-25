@@ -1294,6 +1294,145 @@ pub fn fix_numbered_vargiiya_vyanjanas(data_in: &str) -> String {
     data_out
 }
 
+/// Apply Hindi schwa deletion (Ohala 1983): insert virama (`्`) where the
+/// inherent `a` of a Devanagari consonant is silent.
+///
+/// Rules, per word:
+/// 1. Word-final inherent schwa is dropped (`कमल` -> `कमल्`), unless the word
+///    has only one vowel or the final consonant follows a conjunct (`चन्द्र`).
+/// 2. Medial inherent schwa in context `V C _ C V` is dropped right-to-left
+///    (`कदमताला` -> `कदम्ताला`). Consonants carrying anusvāra, visarga or
+///    candrabindu are left untouched.
+///
+/// This rule is morphology-blind and must not be applied to Sanskrit text.
+pub fn delete_schwa(text: &str) -> String {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        Consonant,
+        Vowel,
+        Other,
+    }
+    struct Unit {
+        kind: Kind,
+        base: String,
+        sign: String,
+        yogavaaha: String,
+    }
+
+    let is_consonant = |c: char| {
+        ('\u{0915}'..='\u{0939}').contains(&c) || ('\u{0958}'..='\u{095F}').contains(&c)
+    };
+    let is_vowel_sign_or_virama = |c: char| {
+        c == '\u{094D}'
+            || ('\u{093E}'..='\u{094C}').contains(&c)
+            || ('\u{0962}'..='\u{0963}').contains(&c)
+            || ('\u{093A}'..='\u{093B}').contains(&c)
+            || ('\u{094E}'..='\u{094F}').contains(&c)
+            || ('\u{0955}'..='\u{0957}').contains(&c)
+    };
+    let is_indep_vowel = |c: char| {
+        ('\u{0904}'..='\u{0914}').contains(&c)
+            || ('\u{0960}'..='\u{0961}').contains(&c)
+            || ('\u{0972}'..='\u{0977}').contains(&c)
+    };
+    let is_yogavaaha = |c: char| ('\u{0900}'..='\u{0903}').contains(&c);
+
+    let mut units: Vec<Unit> = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if is_consonant(c) {
+            let mut base = c.to_string();
+            if chars.peek() == Some(&'\u{093C}') {
+                base.push(chars.next().unwrap());
+            }
+            let sign = if chars.peek().is_some_and(|&n| is_vowel_sign_or_virama(n)) {
+                chars.next().unwrap().to_string()
+            } else {
+                String::new()
+            };
+            let yogavaaha = if chars.peek().is_some_and(|&n| is_yogavaaha(n)) {
+                chars.next().unwrap().to_string()
+            } else {
+                String::new()
+            };
+            units.push(Unit {
+                kind: Kind::Consonant,
+                base,
+                sign,
+                yogavaaha,
+            });
+        } else if is_indep_vowel(c) {
+            let yogavaaha = if chars.peek().is_some_and(|&n| is_yogavaaha(n)) {
+                chars.next().unwrap().to_string()
+            } else {
+                String::new()
+            };
+            units.push(Unit {
+                kind: Kind::Vowel,
+                base: c.to_string(),
+                sign: String::new(),
+                yogavaaha,
+            });
+        } else {
+            units.push(Unit {
+                kind: Kind::Other,
+                base: c.to_string(),
+                sign: String::new(),
+                yogavaaha: String::new(),
+            });
+        }
+    }
+
+    let is_inherent = |u: &Unit| {
+        u.kind == Kind::Consonant && u.sign.is_empty() && u.yogavaaha.is_empty()
+    };
+    let has_vowel = |u: &Unit| {
+        u.kind == Kind::Vowel || (u.kind == Kind::Consonant && u.sign != VIRAMA)
+    };
+
+    let apply_word = |w: &mut [Unit]| {
+        let n = w.len();
+        if n >= 2
+            && is_inherent(&w[n - 1])
+            && w[n - 2].sign != VIRAMA
+            && w.iter().filter(|u| has_vowel(u)).count() >= 2
+        {
+            w[n - 1].sign = VIRAMA.to_string();
+        }
+        if n >= 3 {
+            for i in (1..=(n - 2)).rev() {
+                if is_inherent(&w[i])
+                    && has_vowel(&w[i - 1])
+                    && w[i + 1].kind == Kind::Consonant
+                    && has_vowel(&w[i + 1])
+                {
+                    w[i].sign = VIRAMA.to_string();
+                }
+            }
+        }
+    };
+
+    let mut word_start: Option<usize> = None;
+    for idx in 0..=units.len() {
+        let is_break = idx == units.len() || units[idx].kind == Kind::Other;
+        if is_break {
+            if let Some(start) = word_start.take() {
+                apply_word(&mut units[start..idx]);
+            }
+        } else if word_start.is_none() {
+            word_start = Some(idx);
+        }
+    }
+
+    let mut out = String::with_capacity(text.len());
+    for u in &units {
+        out.push_str(&u.base);
+        out.push_str(&u.sign);
+        out.push_str(&u.yogavaaha);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1449,5 +1588,19 @@ mod tests {
             remove_punctuation_for_scheme_name("telugu", "రామః। సీతా॥").unwrap(),
             "రామః సీతా"
         );
+    }
+
+    #[test]
+    fn delete_schwa_cases() {
+        assert_eq!(delete_schwa("कमल"), "कमल्");
+        assert_eq!(delete_schwa("कदमताला"), "कदम्ताला");
+        assert_eq!(delete_schwa("नमकीन"), "नम्कीन्");
+        assert_eq!(delete_schwa("कमला"), "कम्ला");
+        assert_eq!(delete_schwa("हंस"), "हंस्");
+        assert_eq!(delete_schwa("लखनऊ"), "लख्नऊ");
+        for word in ["बालाजी", "न", "क्ष", "चन्द्र", "कमल्"] {
+            assert_eq!(delete_schwa(word), word);
+        }
+        assert_eq!(delete_schwa("राम कमल! 12"), "राम् कमल्! 12");
     }
 }
