@@ -648,6 +648,14 @@ mod tests {
     }
 
     #[test]
+    fn modi_vowels_and_dandas() {
+        let dev = "दिन दीन। कुल कूल। इति ईश उदक ऊन। हरि हरी कृति ऋषि कॢप्त ॠ ऌ ॡ॥";
+        let modi = "𑘟𑘱𑘡 𑘟𑘲𑘡𑙁 𑘎𑘳𑘩 𑘎𑘴𑘩𑙁 𑘂𑘝𑘱 𑘃𑘫 𑘄𑘟𑘎 𑘅𑘡𑙁 𑘮𑘨𑘱 𑘮𑘨𑘲 𑘎𑘵𑘝𑘱 𑘆𑘬𑘱 𑘎𑘷𑘢𑘿𑘝 𑘇 𑘈 𑘉𑙂";
+        assert_eq!(transliterate_named(dev, "devanagari", "modi").as_deref(), Some(modi));
+        assert_eq!(transliterate_named(modi, "modi", "devanagari").as_deref(), Some(dev));
+    }
+
+    #[test]
     fn devanagari_to_optitrans_agrees_with_generic_engine() {
         // The specialized emitter remains public API (used directly by
         // downstream crates); the generic engine must agree with it.
