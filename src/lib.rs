@@ -32,6 +32,7 @@ pub mod detect;
 pub mod extras;
 pub mod mapper;
 pub mod optitrans;
+pub mod phonetic;
 pub mod scheme;
 pub mod scheme_helpers;
 pub mod tamil;
@@ -77,6 +78,9 @@ pub use mapper::{
     transliterate_with_options, unapply_shortcuts, SchemeMap, TransliterateOptions,
 };
 pub use optitrans::devanagari_to_optitrans;
+pub use phonetic::{
+    consonant_skeleton, damerau_levenshtein_max, fold_latin_diacritics, normalize_indic_token,
+};
 pub use scheme::{
     all_schemes, capitalizable_scheme_ids, dev_vowel_to_mark, scheme_by_name, scheme_names,
     SchemeDef,
