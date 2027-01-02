@@ -150,6 +150,24 @@ fn apply_optitrans_case_markers(s: &str) -> String {
     out
 }
 
+/// Spell out ऋ / ृ, which OPTITRANS writes as `R`. Only for text we
+/// transliterated ourselves: in typed text, `RSh` may also be `RSharma`.
+/// `RR` (ॠ) and `.Rh` (ऱ) are left alone.
+fn spell_out_vocalic_r(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, c) in s.char_indices() {
+        let prev = if i > 0 { Some(b[i - 1]) } else { None };
+        let next = b.get(i + 1).copied();
+        if c == 'R' && prev != Some(b'R') && !matches!(next, Some(b'R' | b'h')) {
+            out.push_str("ri");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Normalize a single name/word token into a canonical Indic phonetic key.
 ///
 /// Examples:
@@ -177,6 +195,7 @@ pub fn normalize_indic_token(raw: &str) -> String {
                 | "telugu"
         ) {
             transliterate_named(trimmed, scheme, "optitrans")
+                .map(|t| spell_out_vocalic_r(&t))
                 .unwrap_or_else(|| trimmed.to_string())
         } else {
             trimmed.to_string()
@@ -405,6 +424,29 @@ mod tests {
         assert_eq!(normalize_indic_token("Parānkushan"), "parankusan");
         assert_eq!(normalize_indic_token("mUrti"), normalize_indic_token("Murthy"));
         assert_eq!(normalize_indic_token("Koushik"), normalize_indic_token("Kaushik"));
+    }
+
+    #[test]
+    fn vocalic_r_in_brahmic_names() {
+        for (name, latin) in [
+            ("ऋषि", "Rishi"),
+            ("ఋషి", "Rishi"),
+            ("ঋষভ", "Rishabh"),
+            ("ऋणा", "Rina"),
+            ("नैऋत्य", "Nairitya"),
+            ("पितृआदेश", "pitṛādeśa"),
+            ("कृंतन", "Krintan"),
+            ("श्री.ऋषि", "Sri.Rishi"),
+            // ॠ and ऋ next to ऋ still work
+            ("पितृऋण", "pitṛṛṇa"),
+            ("ॠकार", "ṝkāra"),
+        ] {
+            assert_eq!(normalize_indic_token(name), normalize_indic_token(latin), "{name}");
+        }
+        // ऱ (`.Rh`) is not ऋ
+        assert_eq!(normalize_indic_token("அறிவு"), "arhivu");
+        // typed initials stay as they are
+        assert_eq!(normalize_indic_token("RSharma"), "rsarm");
     }
 
     #[test]
